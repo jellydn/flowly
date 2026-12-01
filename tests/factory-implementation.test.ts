@@ -243,6 +243,32 @@ describe('runControlledImplementation', () => {
     assert.equal((await newer.get(run.id)).implementationLease?.attempt, 2);
   });
 
+  test('a crash that cannot read the run does not fail the recorded workspace', async () => {
+    const store = new MemoryFactoryRunStore();
+    const { orchestrator, run } = await plannedRun(store);
+    const calls: string[] = [];
+    await assert.rejects(
+      runControlledImplementation(run, {
+        orchestrator,
+        git: { ...fakeGit(calls), fail: async (id: string) => void calls.push(`fail:${id}`) },
+        verifier: {
+          run: async () => {
+            orchestrator.get = async () => {
+              throw new Error('store unavailable');
+            };
+            throw new Error('vm lost');
+          },
+        },
+        implementer: { implement: async () => {} },
+      }),
+      /vm lost/,
+    );
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('fail:')),
+      [],
+    );
+  });
+
   test('a stale recovered verification that crashes does not fail the shared workspace', async () => {
     const store = new MemoryFactoryRunStore();
     const { orchestrator, run } = await plannedRun(store);

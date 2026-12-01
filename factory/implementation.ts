@@ -127,7 +127,9 @@ async function ownsWorkspace(
   owned: OwnedWorkspace,
 ): Promise<boolean> {
   const run = await orchestrator.get(runId).catch(() => undefined);
-  if (run?.implementation?.workspaceId !== owned.id) return true;
+  // Without the run, ownership is unknown: leave the workspace for its lease holder.
+  if (!run) return false;
+  if (run.implementation?.workspaceId !== owned.id) return true;
   try {
     const renewed = await orchestrator.renewImplementationLease(runId);
     return renewed.implementationLease?.attempt === owned.attempt;
