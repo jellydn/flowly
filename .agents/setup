@@ -5,7 +5,12 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 node_version="24.19.0"
 node_dir="$HOME/.local/node-v${node_version}"
 node_bin="$node_dir/bin"
-node_archive="node-v${node_version}-linux-x64.tar.xz"
+case "$(uname -m)" in
+  x86_64 | amd64) node_arch="x64" ;;
+  aarch64 | arm64) node_arch="arm64" ;;
+  *) printf 'Unsupported CPU architecture: %s\n' "$(uname -m)" >&2; exit 1 ;;
+esac
+node_archive="node-v${node_version}-linux-${node_arch}.tar.xz"
 node_url="https://nodejs.org/dist/v${node_version}/${node_archive}"
 profile_marker='# flowly Amp Node.js'
 
@@ -14,7 +19,8 @@ step() {
 }
 
 install_node() {
-  if [[ -x "$node_bin/node" ]]; then
+  # Run the binary, not only test -x: an orb can keep a build for another CPU.
+  if "$node_bin/node" --version >/dev/null 2>&1; then
     return
   fi
 
