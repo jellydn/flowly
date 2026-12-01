@@ -82,6 +82,14 @@ export type FactoryWorkspaceManagerOptions = {
   removePath?: (directory: string) => Promise<void>;
 };
 
+/** A process with an older lease attempt tried to use a workspace a newer attempt owns. */
+export class FactoryWorkspaceFencedError extends Error {
+  constructor(id: string, fence: number, current: number) {
+    super(`Factory workspace ${id} is fenced at attempt ${current}; attempt ${fence} is stale.`);
+    this.name = 'FactoryWorkspaceFencedError';
+  }
+}
+
 export function workspaceIdFor(runId: string, attempt: number): string {
   return attempt <= 1 ? runId : `${runId}-a${attempt}`;
 }
@@ -118,6 +126,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     id: string,
     branch: string,
     baseRef?: string,
+    fence?: number,
   ): Promise<FactoryGitWorkspace> {
     const record = await this.allocate({
       runId: id,
@@ -125,6 +134,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       branch,
       baseRef: baseRef ?? 'origin/main',
     });
+    if (fence !== undefined) await this.raiseFence(id, fence);
     return this.toGitWorkspace(record);
   }
 
@@ -148,12 +158,12 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return this.git.isPristine(workspace, commitSha);
   }
 
-  async complete(id: string): Promise<void> {
-    await this.finish(id, 'completed', this.retention.completedMs, 'workspace.completed');
+  async complete(id: string, fence?: number): Promise<void> {
+    await this.finish(id, 'completed', this.retention.completedMs, 'workspace.completed', fence);
   }
 
-  async fail(id: string): Promise<void> {
-    await this.finish(id, 'failed', this.retention.failedMs, 'workspace.failed');
+  async fail(id: string, fence?: number): Promise<void> {
+    await this.finish(id, 'failed', this.retention.failedMs, 'workspace.failed', fence);
   }
 
   async cancel(id: string): Promise<void> {
@@ -350,6 +360,21 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return record;
   }
 
+  /** Record a newer fence. The version-checked save orders it against `finish`. */
+  private async raiseFence(id: string, fence: number): Promise<void> {
+    for (;;) {
+      const current = await this.require(id);
+      assertFence(current, fence);
+      if (current.fence === fence) return;
+      try {
+        await this.save({ ...current, fence });
+        return;
+      } catch (error) {
+        if (!isVersionConflict(error)) throw error;
+      }
+    }
+  }
+
   private async updateHead(id: string, headSha: string): Promise<void> {
     for (;;) {
       const current = await this.require(id);
@@ -407,20 +432,31 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     state: 'completed' | 'failed' | 'cancelled',
     retentionMs: number,
     type: FactoryWorkspaceEventType,
+    fence?: number,
   ): Promise<FactoryWorkspace> {
-    const current = await this.require(id);
-    if (current.state === state) return current;
-    this.assertNotCleaning(current);
-    this.assertTransition(current, ['active', 'suspended', 'hydrated', 'allocated', state]);
-    const now = this.now();
-    const next = await this.save({
-      ...current,
-      state,
-      lastUsedAt: now,
-      retentionUntil: now + retentionMs,
-    });
-    await this.emit(type, next, `Workspace marked ${state}.`);
-    return next;
+    for (;;) {
+      const current = await this.require(id);
+      // Checked in the same versioned save: a fence raised meanwhile makes it conflict and retry.
+      assertFence(current, fence);
+      if (current.state === state) return current;
+      this.assertNotCleaning(current);
+      this.assertTransition(current, ['active', 'suspended', 'hydrated', 'allocated', state]);
+      const now = this.now();
+      let next: FactoryWorkspace;
+      try {
+        next = await this.save({
+          ...current,
+          state,
+          lastUsedAt: now,
+          retentionUntil: now + retentionMs,
+        });
+      } catch (error) {
+        if (isVersionConflict(error)) continue;
+        throw error;
+      }
+      await this.emit(type, next, `Workspace marked ${state}.`);
+      return next;
+    }
   }
 
   private async assertUsable(
@@ -512,6 +548,12 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
         retentionUntil: workspace.retentionUntil,
       },
     });
+  }
+}
+
+function assertFence(workspace: FactoryWorkspace, fence: number | undefined): void {
+  if (fence !== undefined && workspace.fence !== undefined && fence < workspace.fence) {
+    throw new FactoryWorkspaceFencedError(workspace.id, fence, workspace.fence);
   }
 }
 

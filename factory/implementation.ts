@@ -35,16 +35,26 @@ export type FactoryImplementer = {
   abandon?(runId: string): Promise<void>;
 };
 
+/**
+ * `fence` is the caller's lease attempt, used as a fencing token. A workspace
+ * that has seen a higher fence refuses a lower one, so a process that lost
+ * its lease cannot change the state of a workspace a newer attempt uses.
+ */
 export type FactoryGitMutator = {
-  createWorkspace(id: string, branch: string, baseRef?: string): Promise<FactoryGitWorkspace>;
+  createWorkspace(
+    id: string,
+    branch: string,
+    baseRef?: string,
+    fence?: number,
+  ): Promise<FactoryGitWorkspace>;
   commit(
     workspace: FactoryGitWorkspace,
     message: string,
   ): Promise<{ commitSha: string; changedFiles: string[] }>;
   push(workspace: FactoryGitWorkspace, commitSha: string): Promise<void>;
   isPristine(workspace: FactoryGitWorkspace, commitSha: string): Promise<boolean>;
-  complete?(id: string): Promise<void>;
-  fail?(id: string): Promise<void>;
+  complete?(id: string, fence?: number): Promise<void>;
+  fail?(id: string, fence?: number): Promise<void>;
 };
 
 export type FactoryVerifier = {
@@ -98,12 +108,16 @@ export async function runControlledImplementation(
     }
     if (owned.id) {
       if (await ownsWorkspace(dependencies.orchestrator, plannedRun.id, owned)) {
-        await markWorkspaceFailed(dependencies.git, owned.id);
+        await markWorkspaceFailed(dependencies.git, owned.id, owned.attempt);
       }
     } else if (error instanceof FactoryAttemptLimitError) {
       // The run failed for good, so no newer attempt exists: fail the last one.
       const current = await dependencies.orchestrator.get(plannedRun.id).catch(() => plannedRun);
-      await markWorkspaceFailed(dependencies.git, currentWorkspaceId(current));
+      await markWorkspaceFailed(
+        dependencies.git,
+        currentWorkspaceId(current),
+        current.implementationLease?.attempt,
+      );
     }
     if (error instanceof FactoryAttemptLimitError) {
       await dependencies.implementer.abandon?.(plannedRun.id);
@@ -167,7 +181,12 @@ async function implementAndVerify(
   // Each attempt gets a fresh clone (`<runId>-a<N>`); a dirty tree is never reused.
   owned.id = currentWorkspaceId(implementing);
   owned.attempt = implementing.implementationLease?.attempt;
-  const workspace = await git.createWorkspace(owned.id, implementing.branch, dependencies.baseRef);
+  const workspace = await git.createWorkspace(
+    owned.id,
+    implementing.branch,
+    dependencies.baseRef,
+    owned.attempt,
+  );
   await dependencies.implementer.implement({
     task: implementing.task,
     plan: implementing.plan,
@@ -217,9 +236,13 @@ async function withLeaseHeartbeat<T>(
   }
 }
 
-async function markWorkspaceFailed(git: FactoryGitMutator, id: string): Promise<void> {
+async function markWorkspaceFailed(
+  git: FactoryGitMutator,
+  id: string,
+  fence: number | undefined,
+): Promise<void> {
   try {
-    await git.fail?.(id);
+    await git.fail?.(id, fence);
   } catch {
     // Preserve the stage error when allocation did not create a workspace or cleanup also fails.
   }
@@ -244,7 +267,14 @@ async function resumeVerification(
   const verifier = bindVerifier(dependencies.verifier, verifierManifest);
   owned.id = verifying.implementation.workspaceId;
   owned.attempt = verifying.implementationLease?.attempt;
-  const workspace = await git.createWorkspace(owned.id, verifying.branch, dependencies.baseRef);
+  // Raises the workspace fence to this attempt, so an older attempt that
+  // verified the same clone can no longer fail or complete it.
+  const workspace = await git.createWorkspace(
+    owned.id,
+    verifying.branch,
+    dependencies.baseRef,
+    owned.attempt,
+  );
   const approvedCommands = new Set(verifying.plan.verificationCommands);
   const commands = [
     ...new Set([
@@ -280,9 +310,9 @@ async function resumeVerification(
       : 'Verification commands modified the implementation or its commit history.';
   if (failure === undefined) {
     await git.push(workspace, verifying.implementation.commitSha);
-    await git.complete?.(workspace.id);
+    await git.complete?.(workspace.id, owned.attempt);
   } else {
-    await git.fail?.(workspace.id);
+    await git.fail?.(workspace.id, owned.attempt);
   }
   const result = await dependencies.orchestrator.recordVerification(
     verifying.id,

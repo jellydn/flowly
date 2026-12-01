@@ -196,9 +196,9 @@ export function bindGitMutator(
   manifest: StageCapabilityManifest,
 ): FactoryGitMutator {
   return {
-    async createWorkspace(id, branch, baseRef) {
+    async createWorkspace(id, branch, baseRef, fence) {
       assertGitMutation(manifest, branch);
-      return git.createWorkspace(id, branch, baseRef);
+      return git.createWorkspace(id, branch, baseRef, fence);
     },
     async commit(workspace, message) {
       assertGitMutation(manifest, workspace.branch);
@@ -212,8 +212,8 @@ export function bindGitMutator(
       assertGitRead(manifest);
       return git.isPristine(workspace, commitSha);
     },
-    complete: git.complete ? (id) => git.complete!(id) : undefined,
-    fail: git.fail ? (id) => git.fail!(id) : undefined,
+    complete: git.complete ? (id, fence) => git.complete!(id, fence) : undefined,
+    fail: git.fail ? (id, fence) => git.fail!(id, fence) : undefined,
   };
 }
 

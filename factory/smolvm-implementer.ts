@@ -41,11 +41,12 @@ export type SmolvmImplementerOptions = {
  */
 export function stopBeforePush(git: FactoryGitMutator): FactoryGitMutator {
   return {
-    createWorkspace: (id, branch, baseRef) => git.createWorkspace(id, branch, baseRef),
+    createWorkspace: (id, branch, baseRef, fence) =>
+      git.createWorkspace(id, branch, baseRef, fence),
     commit: (workspace, message) => git.commit(workspace, message),
     isPristine: (workspace, commitSha) => git.isPristine(workspace, commitSha),
-    complete: git.complete ? (id) => git.complete!(id) : undefined,
-    fail: git.fail ? (id) => git.fail!(id) : undefined,
+    complete: git.complete ? (id, fence) => git.complete!(id, fence) : undefined,
+    fail: git.fail ? (id, fence) => git.fail!(id, fence) : undefined,
     async push(workspace, commitSha) {
       throw new Error(
         `FLOWLY_EXECUTOR=smolvm stops before push: commit ${commitSha} on ${workspace.branch} passed verification but was not pushed.`,

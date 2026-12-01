@@ -34,6 +34,8 @@ export type FactoryWorkspace = {
   lastUsedAt: number;
   retentionUntil?: number;
   cleanupAttempt?: number;
+  /** Highest lease attempt (fencing token) that used this workspace. */
+  fence?: number;
 };
 
 export type FactoryWorkspaceStore = {
@@ -61,6 +63,7 @@ const workspaceSchema = v.object({
   lastUsedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
   retentionUntil: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
   cleanupAttempt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+  fence: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
 });
 
 export function parseFactoryWorkspace(value: unknown): FactoryWorkspace {

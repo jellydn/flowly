@@ -98,12 +98,22 @@ describe('runControlledImplementation', () => {
     calls.length = 0;
     let implemented = false;
 
+    const fences: string[] = [];
     const result = await runControlledImplementation(await restarted.get(run.id), {
       orchestrator: restarted,
-      git: fakeGit(calls),
+      git: {
+        ...fakeGit(calls),
+        createWorkspace: async (id, branch, baseRef, fence) => {
+          fences.push(`workspace:${fence}`);
+          return fakeGit(calls).createWorkspace(id, branch, baseRef);
+        },
+        complete: async (_id, fence) => void fences.push(`complete:${fence}`),
+      },
       verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
       implementer: { implement: async () => void (implemented = true) },
     });
+    // The recovered attempt fences the recorded clone it shares with attempt 1.
+    assert.deepEqual(fences, ['workspace:2', 'complete:2']);
 
     assert.equal(result.state, 'reviewing');
     assert.equal(implemented, false);

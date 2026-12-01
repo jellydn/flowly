@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import type { FactoryGitWorkspace } from '../factory/git.ts';
 import {
+  FactoryWorkspaceFencedError,
   FactoryWorkspaceManager,
   type FactoryWorkspaceEvent,
   type FactoryWorkspaceGit,
@@ -163,6 +164,45 @@ describe('FactoryWorkspaceManager', () => {
       repositoryId: 'jellydn/flowly',
     });
     assert.equal(resumed.id, allocated.id);
+  });
+
+  test('a stale lease attempt cannot fail or complete a workspace a newer attempt uses', async () => {
+    const { manager, store } = await createManager();
+    const branch = 'factory/141-lifecycle';
+    await manager.createWorkspace('run-141', branch, 'origin/main', 1);
+    // Recovery: attempt 2 verifies the same recorded clone.
+    await manager.createWorkspace('run-141', branch, 'origin/main', 2);
+
+    await assert.rejects(manager.fail('run-141', 1), FactoryWorkspaceFencedError);
+    await assert.rejects(manager.complete('run-141', 1), FactoryWorkspaceFencedError);
+    await assert.rejects(
+      manager.createWorkspace('run-141', branch, 'origin/main', 1),
+      FactoryWorkspaceFencedError,
+    );
+    assert.equal((await store.load('run-141'))?.state, 'active');
+    await manager.complete('run-141', 2);
+    assert.equal((await store.load('run-141'))?.state, 'completed');
+  });
+
+  test('a fence raised between the read and the save of fail wins', async () => {
+    const { manager, store } = await createManager();
+    const branch = 'factory/141-lifecycle';
+    await manager.createWorkspace('run-141', branch, 'origin/main', 1);
+    const load = store.load.bind(store);
+    let raced = false;
+    store.load = async (id) => {
+      const snapshot = await load(id);
+      if (!raced) {
+        // Attempt 2 takes over after attempt 1 read the record.
+        raced = true;
+        await manager.createWorkspace('run-141', branch, 'origin/main', 2);
+      }
+      return snapshot;
+    };
+
+    await assert.rejects(manager.fail('run-141', 1), FactoryWorkspaceFencedError);
+    assert.equal((await load('run-141'))?.state, 'active');
+    assert.equal((await load('run-141'))?.fence, 2);
   });
 
   test('resume fails after cleanup has begun', async () => {
