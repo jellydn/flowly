@@ -175,6 +175,7 @@ describe('FactoryWorkspaceManager', () => {
 
     await assert.rejects(manager.fail('run-141', 1), FactoryWorkspaceFencedError);
     await assert.rejects(manager.complete('run-141', 1), FactoryWorkspaceFencedError);
+    await assert.rejects(manager.cancel('run-141', 1), FactoryWorkspaceFencedError);
     await assert.rejects(
       manager.createWorkspace('run-141', branch, 'origin/main', 1),
       FactoryWorkspaceFencedError,

@@ -15,7 +15,7 @@ import {
   FactoryLeaseLostError,
   type FactoryOrchestrator,
 } from './orchestrator.ts';
-import { workspaceIdFor } from './workspace-lifecycle.ts';
+import { FactoryWorkspaceFencedError, workspaceIdFor } from './workspace-lifecycle.ts';
 import type { FactoryRun, FactoryRunExecution, FactoryTask, ImplementationPlan } from './types.ts';
 import type { VerificationCommandResult } from './verification.ts';
 import { assertFactoryAutonomyGate } from './autonomy.ts';
@@ -102,8 +102,12 @@ export async function runControlledImplementation(
     return await implementAndVerify(plannedRun, dependencies, owned);
   } catch (error) {
     // The lease holder owns the workspace; a refused claim, or a process that
-    // lost its lease during recovery (same workspace id), must not fail it.
-    if (error instanceof FactoryLeaseHeldError || error instanceof FactoryLeaseLostError) {
+    // lost its lease or its workspace fence to a newer attempt, must not fail it.
+    if (
+      error instanceof FactoryLeaseHeldError ||
+      error instanceof FactoryLeaseLostError ||
+      error instanceof FactoryWorkspaceFencedError
+    ) {
       throw error;
     }
     if (owned.id) {

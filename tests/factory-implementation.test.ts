@@ -10,6 +10,7 @@ import {
   IMPLEMENTATION_LEASE_MS,
 } from '../factory/orchestrator.ts';
 import { stopBeforePush } from '../factory/smolvm-implementer.ts';
+import { FactoryWorkspaceFencedError } from '../factory/workspace-lifecycle.ts';
 import { MemoryFactoryRunStore } from '../factory/store.ts';
 import type { FactoryRun } from '../factory/types.ts';
 import type { FactoryVerifier } from '../factory/implementation.ts';
@@ -251,6 +252,30 @@ describe('runControlledImplementation', () => {
       [],
     );
     assert.equal((await newer.get(run.id)).implementationLease?.attempt, 2);
+  });
+
+  test('a workspace fenced by a newer attempt is not failed by the older one', async () => {
+    const { orchestrator, run } = await plannedRun();
+    const calls: string[] = [];
+    await assert.rejects(
+      runControlledImplementation(run, {
+        orchestrator,
+        git: {
+          ...fakeGit(calls),
+          complete: async (id) => {
+            throw new FactoryWorkspaceFencedError(id, 1, 2);
+          },
+          fail: async (id: string) => void calls.push(`fail:${id}`),
+        },
+        verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
+        implementer: { implement: async () => {} },
+      }),
+      FactoryWorkspaceFencedError,
+    );
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('fail:')),
+      [],
+    );
   });
 
   test('a crash that cannot read the run does not fail the recorded workspace', async () => {

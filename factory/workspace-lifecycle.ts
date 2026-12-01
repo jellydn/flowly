@@ -166,8 +166,8 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     await this.finish(id, 'failed', this.retention.failedMs, 'workspace.failed', fence);
   }
 
-  async cancel(id: string): Promise<void> {
-    await this.finish(id, 'cancelled', this.retention.cancelledMs, 'workspace.cancelled');
+  async cancel(id: string, fence?: number): Promise<void> {
+    await this.finish(id, 'cancelled', this.retention.cancelledMs, 'workspace.cancelled', fence);
   }
 
   async suspend(id: string): Promise<FactoryWorkspace> {
