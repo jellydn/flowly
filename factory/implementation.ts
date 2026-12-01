@@ -12,6 +12,7 @@ import type { FactoryGitWorkspace } from './git.ts';
 import {
   FactoryAttemptLimitError,
   FactoryLeaseHeldError,
+  FactoryLeaseLostError,
   type FactoryOrchestrator,
 } from './orchestrator.ts';
 import { workspaceIdFor } from './workspace-lifecycle.ts';
@@ -50,7 +51,12 @@ export type FactoryVerifier = {
   run(
     commands: string[],
     workspacePath: string,
-    options?: { network: NetworkCapability },
+    /**
+     * `attempt` is the current lease attempt. A recovered run verifies the
+     * recorded workspace of an earlier attempt, so executor resources are
+     * keyed by this value, never by the workspace id.
+     */
+    options?: { network: NetworkCapability; attempt?: number },
   ): Promise<VerificationCommandResult[]>;
 };
 
@@ -85,8 +91,11 @@ export async function runControlledImplementation(
     }
     return await implementAndVerify(plannedRun, dependencies, owned);
   } catch (error) {
-    // The lease holder owns the workspace; a refused claim must not fail it.
-    if (error instanceof FactoryLeaseHeldError) throw error;
+    // The lease holder owns the workspace; a refused claim, or a process that
+    // lost its lease during recovery (same workspace id), must not fail it.
+    if (error instanceof FactoryLeaseHeldError || error instanceof FactoryLeaseLostError) {
+      throw error;
+    }
     if (owned.id) {
       await markWorkspaceFailed(dependencies.git, owned.id);
     } else if (error instanceof FactoryAttemptLimitError) {
@@ -221,7 +230,10 @@ async function resumeVerification(
   // commands run. No other store write happens during verifier.run.
   await dependencies.orchestrator.renewImplementationLease(verifying.id);
   const verification = await withLeaseHeartbeat(dependencies.orchestrator, verifying.id, () =>
-    verifier.run(commands, workspace.path),
+    verifier.run(commands, workspace.path, {
+      network: verifierManifest.network,
+      attempt: verifying.implementationLease?.attempt,
+    }),
   );
   const pristine = await bindGitMutator(dependencies.git, verifierManifest).isPristine(
     workspace,

@@ -5,6 +5,7 @@ import { runControlledImplementation } from '../factory/implementation.ts';
 import {
   FactoryAttemptLimitError,
   FactoryLeaseHeldError,
+  FactoryLeaseLostError,
   FactoryOrchestrator,
   IMPLEMENTATION_LEASE_MS,
 } from '../factory/orchestrator.ts';
@@ -165,6 +166,50 @@ describe('runControlledImplementation', () => {
       [`fail:${run.id}`],
     );
     assert.equal((await newer.get(run.id)).implementationLease?.attempt, 2);
+  });
+
+  test('a stale recovered verification neither pushes nor fails the shared workspace', async () => {
+    const store = new MemoryFactoryRunStore();
+    const { orchestrator, run } = await plannedRun(store);
+    await assert.rejects(
+      runControlledImplementation(run, {
+        orchestrator,
+        git: stopBeforePush(fakeGit([])),
+        verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
+        implementer: { implement: async () => {} },
+      }),
+      /stops before push/,
+    );
+    let now = Date.now() + IMPLEMENTATION_LEASE_MS;
+    const stale = new FactoryOrchestrator(store, { now: () => now });
+    const newer = new FactoryOrchestrator(store, { now: () => now });
+    const calls: string[] = [];
+    const attempts: (number | undefined)[] = [];
+
+    await assert.rejects(
+      runControlledImplementation(await stale.get(run.id), {
+        orchestrator: stale,
+        git: { ...fakeGit(calls), fail: async (id: string) => void calls.push(`fail:${id}`) },
+        verifier: {
+          // The recovered lease (attempt 2) expires mid-run and attempt 3 resumes.
+          run: async (commands, _path, options) => {
+            attempts.push(options?.attempt);
+            now += IMPLEMENTATION_LEASE_MS;
+            attempts.push((await newer.resumeVerification(run.id)).implementationLease?.attempt);
+            return commands.map((command) => commandResult(command, 0));
+          },
+        },
+        implementer: { implement: async () => {} },
+      }),
+      FactoryLeaseLostError,
+    );
+    // Both attempts verify the same workspace id, so the VM key is the lease attempt.
+    assert.deepEqual(attempts, [2, 3]);
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('push:') || call.startsWith('fail:')),
+      [],
+    );
+    assert.equal((await newer.get(run.id)).state, 'verifying');
   });
 
   test('the smolvm git mutator stops after verification and before push', async () => {

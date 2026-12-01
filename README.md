@@ -200,7 +200,7 @@ The smolvm path **stops after verification, before `git push` and before PR crea
 
 ### Recovery and attempt limit
 
-- An implementation lease (30 minutes) makes sure that only one process implements a run at a time. The holder renews it before verification and every 5 minutes while the checks run. A process that lost its lease cannot write results, and it deletes only its own attempt's VMs, never a later attempt's VM.
+- An implementation lease (30 minutes) makes sure that only one process implements a run at a time. The holder renews it before verification and every 5 minutes while the checks run. A lease that expired cannot be renewed. A process that lost its lease cannot write results or push, does not fail the workspace, and deletes only its own attempt's VMs, never a later attempt's VM. Verification VMs are named by the lease attempt, so a recovered run never shares a VM with a stale process.
 - After a restart, Flowly reclaims a run only after its lease expires, and only at a phase boundary. It never resumes in the middle of a command.
   - A run in `implementing` starts again with a new clone and a new VM, `-a<N+1>`. Flowly deletes the VMs of earlier attempts first.
   - A run in `verifying` runs verification again. The implementer does not run again.

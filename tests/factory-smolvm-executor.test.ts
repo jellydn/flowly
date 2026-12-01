@@ -469,6 +469,14 @@ describe('SmolvmFactoryVerifier', () => {
     ]);
   });
 
+  test('keys the VM by the lease attempt, not the recovered workspace attempt', async () => {
+    const { vms, log } = fakeVms();
+    await new SmolvmFactoryVerifier(vms, archiver).run(['npm test'], `/tmp/ws/${RUN}-a1`, {
+      attempt: 3,
+    });
+    assert.equal(log[0], `recover ${RUN} a3`);
+  });
+
   test('cleans up when the VM is lost and rejects a workspace without a run id', async () => {
     const { vms, log } = fakeVms([-1]);
     const verifier = new SmolvmFactoryVerifier(vms, archiver);

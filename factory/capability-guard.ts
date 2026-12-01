@@ -222,10 +222,14 @@ export function bindVerifier(
   manifest: StageCapabilityManifest,
 ): FactoryVerifier {
   return {
-    async run(commands, workspacePath) {
+    async run(commands, workspacePath, options) {
       assertShell(manifest);
       for (const command of commands) assertShell(manifest, command);
-      return verifier.run(commands, workspacePath, { network: manifest.network });
+      // The manifest decides the network; the caller only names the lease attempt.
+      return verifier.run(commands, workspacePath, {
+        network: manifest.network,
+        attempt: options?.attempt,
+      });
     },
   };
 }

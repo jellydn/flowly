@@ -274,12 +274,15 @@ export class FactoryOrchestrator {
 
   /**
    * Extend the current lease at a phase boundary or during a long phase. Only
-   * the holder may renew; a process that lost the lease gets FactoryLeaseLostError.
+   * the holder of a live lease may renew; a process that lost the lease, or
+   * let it expire, gets FactoryLeaseLostError. After expiry another process
+   * may already treat the run as free, so the holder must stop.
    */
   async renewImplementationLease(id: string): Promise<FactoryRun> {
     const run = await this.requireState(id, ['implementing', 'verifying'], []);
     this.assertLeaseHolder(run);
     if (!run.implementationLease) return run;
+    if (!implementationLeaseLive(run, this.now())) throw new FactoryLeaseLostError(run.id);
     return this.save({
       ...run,
       implementationLease: { ...run.implementationLease, startedAt: this.now() },
@@ -304,6 +307,8 @@ export class FactoryOrchestrator {
     implementation: ImplementationResult,
   ): Promise<FactoryRun> {
     const run = await this.requireState(id, ['implementing'], ['verifying']);
+    // Fence before the idempotent return too: the caller pushes after this call.
+    this.assertLeaseHolder(run);
     if (run.state === 'verifying') {
       if (isDeepStrictEqual(run.implementation, implementation)) return run;
       // The same commit may be verified again after a restart, with new results.
@@ -314,12 +319,10 @@ export class FactoryOrchestrator {
           implementation,
         )
       ) {
-        this.assertLeaseHolder(run);
         return this.save({ ...run, implementation });
       }
       throw new Error(`Factory run ${id} already has an implementation result.`);
     }
-    this.assertLeaseHolder(run);
     if (!run.branch) throw new Error(`Factory run ${id} has no factory-owned branch.`);
     return this.save({ ...run, implementation, state: 'verifying' });
   }
