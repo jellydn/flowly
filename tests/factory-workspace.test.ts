@@ -185,6 +185,32 @@ describe('FactoryWorkspaceManager', () => {
     assert.equal((await store.load('run-141'))?.state, 'completed');
   });
 
+  test('a stale attempt cannot reactivate a workspace a newer attempt finished', async () => {
+    const { manager, store } = await createManager();
+    const branch = 'factory/141-lifecycle';
+    await manager.createWorkspace('run-141', branch, 'origin/main', 1);
+    await manager.createWorkspace('run-141', branch, 'origin/main', 2);
+    await manager.fail('run-141', 2);
+
+    await assert.rejects(
+      manager.createWorkspace('run-141', branch, 'origin/main', 1),
+      FactoryWorkspaceFencedError,
+    );
+    await assert.rejects(
+      manager.resume('run-141', {
+        runId: 'run-141',
+        branch,
+        repositoryId: 'jellydn/flowly',
+        fence: 1,
+      }),
+      FactoryWorkspaceFencedError,
+    );
+    assert.equal((await store.load('run-141'))?.state, 'failed');
+    // The current attempt may still reuse it.
+    await manager.createWorkspace('run-141', branch, 'origin/main', 2);
+    assert.equal((await store.load('run-141'))?.state, 'active');
+  });
+
   test('a fence raised between the read and the save of fail wins', async () => {
     const { manager, store } = await createManager();
     const branch = 'factory/141-lifecycle';

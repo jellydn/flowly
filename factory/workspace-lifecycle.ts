@@ -133,8 +133,8 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       attempt: 1,
       branch,
       baseRef: baseRef ?? 'origin/main',
+      fence,
     });
-    if (fence !== undefined) await this.raiseFence(id, fence);
     return this.toGitWorkspace(record);
   }
 
@@ -184,8 +184,12 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return next;
   }
 
-  async resume(id: string, expected: { runId: string; branch: string; repositoryId: string }) {
+  async resume(
+    id: string,
+    expected: { runId: string; branch: string; repositoryId: string; fence?: number },
+  ) {
     const current = await this.require(id);
+    assertFence(current, expected.fence);
     this.assertNotCleaning(current);
     if (current.runId !== expected.runId || current.repositoryId !== expected.repositoryId) {
       throw new Error(`Factory workspace ${id} belongs to another run or repository.`);
@@ -222,6 +226,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       ...current,
       state: 'active',
       lastUsedAt: this.now(),
+      fence: raisedFence(current, expected.fence),
     });
     await this.emit('workspace.resumed', next, 'Workspace resumed after ownership checks.');
     return this.toGitWorkspace(next);
@@ -247,8 +252,10 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     attempt: number;
     branch: string;
     baseRef: string;
+    /** Lease attempt of the caller; checked and raised in the save that activates the clone. */
+    fence?: number;
   }): Promise<FactoryWorkspace> {
-    const key = `${input.runId}:${input.attempt}`;
+    const key = `${input.runId}:${input.attempt}:${input.fence ?? ''}`;
     const existing = this.allocations.get(key);
     if (existing) return existing;
     const allocation = this.allocateOnce(input).finally(() => {
@@ -263,10 +270,13 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     attempt: number;
     branch: string;
     baseRef: string;
+    fence?: number;
   }): Promise<FactoryWorkspace> {
     assertFactoryBranch(input.branch);
     const existing = await this.store.findByRunAttempt(input.runId, input.attempt);
     if (existing && existing.state !== 'cleaned') {
+      // Before any reuse: a stale attempt must not reactivate a newer attempt's clone.
+      assertFence(existing, input.fence);
       if (existing.repositoryId !== this.repositoryId) {
         throw new Error(`Factory workspace ${existing.id} belongs to another repository.`);
       }
@@ -287,14 +297,14 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
           existing.baseRef,
         );
         await this.assertUsable(gitWorkspace, existing);
-        const next =
-          existing.state === 'active'
-            ? await this.touch(existing)
-            : await this.save({
-                ...existing,
-                state: 'active',
-                lastUsedAt: this.now(),
-              });
+        // One versioned save checks the fence (above), raises it, and activates the clone.
+        // A fence raised meanwhile makes it conflict, and the retry checks again.
+        const next = await this.save({
+          ...existing,
+          state: 'active',
+          lastUsedAt: this.now(),
+          fence: raisedFence(existing, input.fence),
+        });
         if (existing.state !== 'active') {
           await this.emit(
             'workspace.resumed',
@@ -329,6 +339,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       version: 1,
       createdAt: now,
       lastUsedAt: now,
+      ...(input.fence === undefined ? {} : { fence: input.fence }),
     };
     try {
       await this.store.save(record, 0);
@@ -358,21 +369,6 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     record = await this.save({ ...record, state: 'active', lastUsedAt: this.now() });
     await this.emit('workspace.activated', record, 'Workspace is active for implementation.');
     return record;
-  }
-
-  /** Record a newer fence. The version-checked save orders it against `finish`. */
-  private async raiseFence(id: string, fence: number): Promise<void> {
-    for (;;) {
-      const current = await this.require(id);
-      assertFence(current, fence);
-      if (current.fence === fence) return;
-      try {
-        await this.save({ ...current, fence });
-        return;
-      } catch (error) {
-        if (!isVersionConflict(error)) throw error;
-      }
-    }
   }
 
   private async updateHead(id: string, headSha: string): Promise<void> {
@@ -555,6 +551,10 @@ function assertFence(workspace: FactoryWorkspace, fence: number | undefined): vo
   if (fence !== undefined && workspace.fence !== undefined && fence < workspace.fence) {
     throw new FactoryWorkspaceFencedError(workspace.id, fence, workspace.fence);
   }
+}
+
+function raisedFence(workspace: FactoryWorkspace, fence: number | undefined): number | undefined {
+  return fence === undefined ? workspace.fence : Math.max(fence, workspace.fence ?? fence);
 }
 
 function isVersionConflict(error: unknown): boolean {
