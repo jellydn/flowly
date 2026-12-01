@@ -116,18 +116,24 @@ export async function runControlledImplementation(
 type OwnedWorkspace = { id?: string; attempt?: number };
 
 /**
- * An attempt's own clone (`<runId>-a<N>`) is exclusive to it. Recovery
- * verifies the recorded clone of an earlier attempt, which a newer lease
- * holder may also use, so this process fails it only while it holds the lease.
+ * A clone that is not the run's recorded workspace is exclusive to the attempt
+ * that created it. Once recorded, a recovery may verify the same clone, so
+ * this process fails it only after it renews its own lease attempt. A renewed
+ * lease cannot be claimed for IMPLEMENTATION_LEASE_MS, which fences `git.fail`.
  */
 async function ownsWorkspace(
   orchestrator: FactoryOrchestrator,
   runId: string,
   owned: OwnedWorkspace,
 ): Promise<boolean> {
-  if (owned.attempt === undefined || owned.id === workspaceIdFor(runId, owned.attempt)) return true;
-  const lease = (await orchestrator.get(runId).catch(() => undefined))?.implementationLease;
-  return lease?.holder === orchestrator.holder && lease.attempt === owned.attempt;
+  const run = await orchestrator.get(runId).catch(() => undefined);
+  if (run?.implementation?.workspaceId !== owned.id) return true;
+  try {
+    const renewed = await orchestrator.renewImplementationLease(runId);
+    return renewed.implementationLease?.attempt === owned.attempt;
+  } catch {
+    return false;
+  }
 }
 
 /** How often a long verification extends the implementation lease. */

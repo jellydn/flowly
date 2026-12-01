@@ -212,6 +212,37 @@ describe('runControlledImplementation', () => {
     assert.equal((await newer.get(run.id)).state, 'verifying');
   });
 
+  test('a verifier that crashes after its lease was reclaimed does not fail the recorded workspace', async () => {
+    const store = new MemoryFactoryRunStore();
+    const { run } = await plannedRun(store);
+    let now = Date.now();
+    const first = new FactoryOrchestrator(store, { now: () => now });
+    const newer = new FactoryOrchestrator(store, { now: () => now });
+    const calls: string[] = [];
+
+    await assert.rejects(
+      runControlledImplementation(run, {
+        orchestrator: first,
+        git: { ...fakeGit(calls), fail: async (id: string) => void calls.push(`fail:${id}`) },
+        verifier: {
+          // Attempt 1 recorded its clone; its lease expires and attempt 2 resumes on that clone.
+          run: async () => {
+            now += IMPLEMENTATION_LEASE_MS;
+            await newer.resumeVerification(run.id);
+            throw new Error('vm lost');
+          },
+        },
+        implementer: { implement: async () => {} },
+      }),
+      /vm lost/,
+    );
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('fail:')),
+      [],
+    );
+    assert.equal((await newer.get(run.id)).implementationLease?.attempt, 2);
+  });
+
   test('a stale recovered verification that crashes does not fail the shared workspace', async () => {
     const store = new MemoryFactoryRunStore();
     const { orchestrator, run } = await plannedRun(store);
