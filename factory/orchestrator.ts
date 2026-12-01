@@ -232,7 +232,15 @@ export class FactoryOrchestrator {
     run: FactoryRun,
     state: 'implementing' | 'verifying',
   ): Promise<FactoryRun> {
-    if (run.implementationLease?.holder === this.holder && run.state === state) return run;
+    // The holder may call it again while its lease is live; after expiry it
+    // claims a new attempt like any other process.
+    if (
+      run.implementationLease?.holder === this.holder &&
+      run.state === state &&
+      implementationLeaseLive(run, this.now())
+    ) {
+      return run;
+    }
     this.assertImplementationLeaseFree(run);
     const attempt = (run.implementationLease?.attempt ?? 0) + 1;
     if (this.maxAttempts !== undefined && attempt > this.maxAttempts) {
@@ -282,16 +290,19 @@ export class FactoryOrchestrator {
     const run = await this.requireState(id, ['implementing', 'verifying'], []);
     this.assertLeaseHolder(run);
     if (!run.implementationLease) return run;
-    if (!implementationLeaseLive(run, this.now())) throw new FactoryLeaseLostError(run.id);
     return this.save({
       ...run,
       implementationLease: { ...run.implementationLease, startedAt: this.now() },
     });
   }
 
-  /** Fence: a write of an implementation-stage result needs this process's lease. */
+  /**
+   * Fence: a write of an implementation-stage result needs this process's live
+   * lease. After expiry the run is free to reclaim, even before anyone does.
+   */
   private assertLeaseHolder(run: FactoryRun): void {
-    if (run.implementationLease && run.implementationLease.holder !== this.holder) {
+    const lease = run.implementationLease;
+    if (lease && (lease.holder !== this.holder || !implementationLeaseLive(run, this.now()))) {
       throw new FactoryLeaseLostError(run.id);
     }
   }

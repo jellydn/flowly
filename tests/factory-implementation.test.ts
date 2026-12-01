@@ -212,6 +212,55 @@ describe('runControlledImplementation', () => {
     assert.equal((await newer.get(run.id)).state, 'verifying');
   });
 
+  test('a stale recovered verification that crashes does not fail the shared workspace', async () => {
+    const store = new MemoryFactoryRunStore();
+    const { orchestrator, run } = await plannedRun(store);
+    await assert.rejects(
+      runControlledImplementation(run, {
+        orchestrator,
+        git: stopBeforePush(fakeGit([])),
+        verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
+        implementer: { implement: async () => {} },
+      }),
+      /stops before push/,
+    );
+    let now = Date.now() + IMPLEMENTATION_LEASE_MS;
+    const stale = new FactoryOrchestrator(store, { now: () => now });
+    const newer = new FactoryOrchestrator(store, { now: () => now });
+    const calls: string[] = [];
+    const git = { ...fakeGit(calls), fail: async (id: string) => void calls.push(`fail:${id}`) };
+    const crash = async (claimNewer: boolean) =>
+      runControlledImplementation(await stale.get(run.id), {
+        orchestrator: stale,
+        git,
+        verifier: {
+          run: async () => {
+            if (claimNewer) {
+              now += IMPLEMENTATION_LEASE_MS;
+              await newer.resumeVerification(run.id);
+            }
+            throw new Error('vm lost');
+          },
+        },
+        implementer: { implement: async () => {} },
+      });
+
+    // While it holds the lease, a crash fails the recovered workspace as before.
+    await assert.rejects(crash(false), /vm lost/);
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('fail:')),
+      [`fail:${run.id}`],
+    );
+    calls.length = 0;
+    now += IMPLEMENTATION_LEASE_MS;
+    // After a newer attempt claims the run, the same crash leaves the workspace alone.
+    await assert.rejects(crash(true), /vm lost/);
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('fail:')),
+      [],
+    );
+  });
+
   test('the smolvm git mutator stops after verification and before push', async () => {
     const { orchestrator, run } = await plannedRun();
     const calls: string[] = [];

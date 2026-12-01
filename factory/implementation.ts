@@ -97,7 +97,9 @@ export async function runControlledImplementation(
       throw error;
     }
     if (owned.id) {
-      await markWorkspaceFailed(dependencies.git, owned.id);
+      if (await ownsWorkspace(dependencies.orchestrator, plannedRun.id, owned)) {
+        await markWorkspaceFailed(dependencies.git, owned.id);
+      }
     } else if (error instanceof FactoryAttemptLimitError) {
       // The run failed for good, so no newer attempt exists: fail the last one.
       const current = await dependencies.orchestrator.get(plannedRun.id).catch(() => plannedRun);
@@ -110,7 +112,23 @@ export async function runControlledImplementation(
   }
 }
 
-type OwnedWorkspace = { id?: string };
+/** `attempt` is the lease attempt that allocated the workspace `id`. */
+type OwnedWorkspace = { id?: string; attempt?: number };
+
+/**
+ * An attempt's own clone (`<runId>-a<N>`) is exclusive to it. Recovery
+ * verifies the recorded clone of an earlier attempt, which a newer lease
+ * holder may also use, so this process fails it only while it holds the lease.
+ */
+async function ownsWorkspace(
+  orchestrator: FactoryOrchestrator,
+  runId: string,
+  owned: OwnedWorkspace,
+): Promise<boolean> {
+  if (owned.attempt === undefined || owned.id === workspaceIdFor(runId, owned.attempt)) return true;
+  const lease = (await orchestrator.get(runId).catch(() => undefined))?.implementationLease;
+  return lease?.holder === orchestrator.holder && lease.attempt === owned.attempt;
+}
 
 /** How often a long verification extends the implementation lease. */
 export const LEASE_HEARTBEAT_MS = 5 * 60_000;
@@ -140,6 +158,7 @@ async function implementAndVerify(
   const git = bindGitMutator(dependencies.git, implementerManifest);
   // Each attempt gets a fresh clone (`<runId>-a<N>`); a dirty tree is never reused.
   owned.id = currentWorkspaceId(implementing);
+  owned.attempt = implementing.implementationLease?.attempt;
   const workspace = await git.createWorkspace(owned.id, implementing.branch, dependencies.baseRef);
   await dependencies.implementer.implement({
     task: implementing.task,
@@ -216,6 +235,7 @@ async function resumeVerification(
   const git = bindGitMutator(dependencies.git, implementerManifest);
   const verifier = bindVerifier(dependencies.verifier, verifierManifest);
   owned.id = verifying.implementation.workspaceId;
+  owned.attempt = verifying.implementationLease?.attempt;
   const workspace = await git.createWorkspace(owned.id, verifying.branch, dependencies.baseRef);
   const approvedCommands = new Set(verifying.plan.verificationCommands);
   const commands = [
