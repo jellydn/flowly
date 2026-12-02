@@ -218,6 +218,10 @@ describe('FactoryWorkspaceManager', () => {
     // Attempt 2 fails the clone without reusing it first, e.g. at the attempt limit.
     await manager.fail('run-141', 2);
     assert.equal((await store.load('run-141'))?.fence, 2);
+    // A repeated terminal write by a newer attempt raises it too.
+    await manager.fail('run-141', 3);
+    assert.equal((await store.load('run-141'))?.fence, 3);
+    await assert.rejects(manager.fail('run-141', 2), FactoryWorkspaceFencedError);
     await assert.rejects(
       manager.createWorkspace('run-141', branch, 'origin/main', 1),
       FactoryWorkspaceFencedError,

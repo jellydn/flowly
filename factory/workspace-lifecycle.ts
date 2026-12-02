@@ -434,19 +434,24 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       const current = await this.require(id);
       // Checked in the same versioned save: a fence raised meanwhile makes it conflict and retry.
       assertFence(current, fence);
-      if (current.state === state) return current;
+      const fenceAfter = raisedFence(current, fence);
+      if (current.state === state && current.fence === fenceAfter) return current;
       this.assertNotCleaning(current);
       this.assertTransition(current, ['active', 'suspended', 'hydrated', 'allocated', state]);
       const now = this.now();
       let next: FactoryWorkspace;
       try {
+        // A repeated terminal write by a newer attempt still raises the fence.
+        if (current.state === state) {
+          return await this.save({ ...current, fence: fenceAfter });
+        }
         next = await this.save({
           ...current,
           state,
           lastUsedAt: now,
           retentionUntil: now + retentionMs,
           // Keep the highest fence seen, so an older attempt cannot reactivate the clone.
-          fence: raisedFence(current, fence),
+          fence: fenceAfter,
         });
       } catch (error) {
         if (isVersionConflict(error)) continue;
