@@ -211,6 +211,20 @@ describe('FactoryWorkspaceManager', () => {
     assert.equal((await store.load('run-141'))?.state, 'active');
   });
 
+  test('a terminal write raises the stored fence', async () => {
+    const { manager, store } = await createManager();
+    const branch = 'factory/141-lifecycle';
+    await manager.createWorkspace('run-141', branch, 'origin/main', 1);
+    // Attempt 2 fails the clone without reusing it first, e.g. at the attempt limit.
+    await manager.fail('run-141', 2);
+    assert.equal((await store.load('run-141'))?.fence, 2);
+    await assert.rejects(
+      manager.createWorkspace('run-141', branch, 'origin/main', 1),
+      FactoryWorkspaceFencedError,
+    );
+    assert.equal((await store.load('run-141'))?.state, 'failed');
+  });
+
   test('a fence raised between the read and the save of fail wins', async () => {
     const { manager, store } = await createManager();
     const branch = 'factory/141-lifecycle';

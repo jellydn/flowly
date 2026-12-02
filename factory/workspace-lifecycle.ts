@@ -445,6 +445,8 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
           state,
           lastUsedAt: now,
           retentionUntil: now + retentionMs,
+          // Keep the highest fence seen, so an older attempt cannot reactivate the clone.
+          fence: raisedFence(current, fence),
         });
       } catch (error) {
         if (isVersionConflict(error)) continue;
