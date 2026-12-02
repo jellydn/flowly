@@ -232,7 +232,15 @@ export class FactoryOrchestrator {
     run: FactoryRun,
     state: 'implementing' | 'verifying',
   ): Promise<FactoryRun> {
-    if (run.implementationLease?.holder === this.holder && run.state === state) return run;
+    // The holder may call it again while its lease is live; after expiry it
+    // claims a new attempt like any other process.
+    if (
+      run.implementationLease?.holder === this.holder &&
+      run.state === state &&
+      implementationLeaseLive(run, this.now())
+    ) {
+      return run;
+    }
     this.assertImplementationLeaseFree(run);
     const attempt = (run.implementationLease?.attempt ?? 0) + 1;
     if (this.maxAttempts !== undefined && attempt > this.maxAttempts) {
@@ -274,7 +282,9 @@ export class FactoryOrchestrator {
 
   /**
    * Extend the current lease at a phase boundary or during a long phase. Only
-   * the holder may renew; a process that lost the lease gets FactoryLeaseLostError.
+   * the holder of a live lease may renew; a process that lost the lease, or
+   * let it expire, gets FactoryLeaseLostError. After expiry another process
+   * may already treat the run as free, so the holder must stop.
    */
   async renewImplementationLease(id: string): Promise<FactoryRun> {
     const run = await this.requireState(id, ['implementing', 'verifying'], []);
@@ -286,9 +296,13 @@ export class FactoryOrchestrator {
     });
   }
 
-  /** Fence: a write of an implementation-stage result needs this process's lease. */
+  /**
+   * Fence: a write of an implementation-stage result needs this process's live
+   * lease. After expiry the run is free to reclaim, even before anyone does.
+   */
   private assertLeaseHolder(run: FactoryRun): void {
-    if (run.implementationLease && run.implementationLease.holder !== this.holder) {
+    const lease = run.implementationLease;
+    if (lease && (lease.holder !== this.holder || !implementationLeaseLive(run, this.now()))) {
       throw new FactoryLeaseLostError(run.id);
     }
   }
@@ -304,6 +318,8 @@ export class FactoryOrchestrator {
     implementation: ImplementationResult,
   ): Promise<FactoryRun> {
     const run = await this.requireState(id, ['implementing'], ['verifying']);
+    // Fence before the idempotent return too: the caller pushes after this call.
+    this.assertLeaseHolder(run);
     if (run.state === 'verifying') {
       if (isDeepStrictEqual(run.implementation, implementation)) return run;
       // The same commit may be verified again after a restart, with new results.
@@ -314,12 +330,10 @@ export class FactoryOrchestrator {
           implementation,
         )
       ) {
-        this.assertLeaseHolder(run);
         return this.save({ ...run, implementation });
       }
       throw new Error(`Factory run ${id} already has an implementation result.`);
     }
-    this.assertLeaseHolder(run);
     if (!run.branch) throw new Error(`Factory run ${id} has no factory-owned branch.`);
     return this.save({ ...run, implementation, state: 'verifying' });
   }

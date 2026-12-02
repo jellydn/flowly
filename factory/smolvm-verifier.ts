@@ -62,9 +62,20 @@ export class SmolvmFactoryVerifier implements FactoryVerifier {
     private readonly maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
   ) {}
 
-  async run(commands: string[], workspacePath: string): Promise<VerificationCommandResult[]> {
+  async run(
+    commands: string[],
+    workspacePath: string,
+    options?: { attempt?: number },
+  ): Promise<VerificationCommandResult[]> {
     assertVerificationCommands(commands);
-    const { runId, attempt } = parseWorkspaceRun(path.basename(workspacePath));
+    const { runId } = parseWorkspaceRun(path.basename(workspacePath));
+    // Key the VM by the lease attempt: after recovery a stale process and the
+    // new holder verify the same workspace, and must not share or delete one VM.
+    // The workspace attempt is not a safe default, so a missing value is an error.
+    const attempt = options?.attempt;
+    if (attempt === undefined) {
+      throw new Error('smolvm verification needs the lease attempt to name its VM.');
+    }
     const directory = await mkdtemp(path.join(os.tmpdir(), 'flowly-verify-'));
     try {
       const archivePath = path.join(directory, 'tree.tar');

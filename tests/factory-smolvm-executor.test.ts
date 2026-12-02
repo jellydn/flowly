@@ -453,7 +453,9 @@ describe('SmolvmFactoryVerifier', () => {
   test('runs every check in a fresh VM for the attempt and always cleans up', async () => {
     const { vms, log } = fakeVms([0, 3]);
     const verifier = new SmolvmFactoryVerifier(vms, archiver, 4);
-    const results = await verifier.run(['npm test', 'npm run lint'], `/tmp/ws/${RUN}-a2`);
+    const results = await verifier.run(['npm test', 'npm run lint'], `/tmp/ws/${RUN}-a2`, {
+      attempt: 2,
+    });
     assert.deepEqual(
       results.map((r) => [r.command, r.exitCode, r.stdout]),
       [
@@ -469,12 +471,21 @@ describe('SmolvmFactoryVerifier', () => {
     ]);
   });
 
-  test('cleans up when the VM is lost and rejects a workspace without a run id', async () => {
+  test('keys the VM by the lease attempt, not the recovered workspace attempt', async () => {
+    const { vms, log } = fakeVms();
+    await new SmolvmFactoryVerifier(vms, archiver).run(['npm test'], `/tmp/ws/${RUN}-a1`, {
+      attempt: 3,
+    });
+    assert.equal(log[0], `recover ${RUN} a3`);
+  });
+
+  test('cleans up when the VM is lost and rejects a missing run id or lease attempt', async () => {
     const { vms, log } = fakeVms([-1]);
     const verifier = new SmolvmFactoryVerifier(vms, archiver);
-    await assert.rejects(verifier.run(['npm test'], `/tmp/ws/${RUN}`), /vm lost/);
+    await assert.rejects(verifier.run(['npm test'], `/tmp/ws/${RUN}`, { attempt: 1 }), /vm lost/);
     assert.equal(log.at(-1), `cleanup ${RUN}`);
     await assert.rejects(verifier.run(['npm test'], '/tmp/ws/../../etc'), /Cannot derive/);
     await assert.rejects(verifier.run([], `/tmp/ws/${RUN}`), /between 1 and 20/);
+    await assert.rejects(verifier.run(['npm test'], `/tmp/ws/${RUN}-a1`), /lease attempt/);
   });
 });

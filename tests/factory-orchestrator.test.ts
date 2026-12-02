@@ -136,6 +136,11 @@ describe('FactoryOrchestrator', () => {
       commands: [{ command: 'npm test', exitCode: 1 }],
     });
     assert.deepEqual(rerun.implementation?.commands, [{ command: 'npm test', exitCode: 1 }]);
+    // The idempotent path is fenced too: the caller pushes after it returns.
+    await assert.rejects(
+      first.recordImplementation(run.id, rerun.implementation!),
+      FactoryLeaseLostError,
+    );
     assert.equal(
       (await third.recordVerification(run.id, false, 'npm test failed')).state,
       'failed',
@@ -160,6 +165,14 @@ describe('FactoryOrchestrator', () => {
     });
     now += IMPLEMENTATION_LEASE_MS - 1;
     await assert.rejects(second.beginImplementation(run.id), FactoryLeaseHeldError);
+    // Once expired, even an unclaimed lease cannot be renewed by its holder.
+    now += 1;
+    await assert.rejects(first.renewImplementationLease(run.id), FactoryLeaseLostError);
+    // Nor can it record a result, although no other process has claimed the run.
+    await assert.rejects(
+      first.recordImplementation(run.id, { ...implementation, commands: [] }),
+      FactoryLeaseLostError,
+    );
   });
 
   test('records execution metadata for the current attempt and persists it', async () => {
