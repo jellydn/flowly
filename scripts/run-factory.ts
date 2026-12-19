@@ -37,6 +37,7 @@ import process from 'node:process';
 import { createAgentFactoryImplementer, runFlueImplementer } from '../factory/agent-implementer.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
 import { dispatchFactoryLabeledIssue, factoryTaskFromIssuesEvent } from '../factory/dispatch.ts';
+import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
 import { FactoryWorkspaceManager } from '../factory/workspace-lifecycle.ts';
@@ -121,6 +122,7 @@ async function main(): Promise<void> {
   const gitAdapter = new FactoryGitAdapter({
     sourceRepository: repositoryPath,
     workspaceRoot,
+    pushToken: process.env.GITHUB_TOKEN,
   });
   const git = new FactoryWorkspaceManager({
     git: gitAdapter,
@@ -156,7 +158,7 @@ async function main(): Promise<void> {
         progress: createIssueCommentProgress(client),
         git,
         implementer: createAgentFactoryImplementer(model),
-        verifier: new FactoryVerificationRunner(),
+        verifier: verifyInCandidateCopy(new FactoryVerificationRunner()),
         learning: createRepositoryLearningFromEnv(process.env, client, repositoryPath),
         publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client)),
       };
