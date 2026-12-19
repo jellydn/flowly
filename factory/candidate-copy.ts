@@ -8,7 +8,9 @@ import type { FactoryVerifier } from './implementation.ts';
  * Run candidate work on a copy of the clone's committed tree that has no Git
  * metadata. Trusted Git writes the copy through a temporary index, so the
  * clone's own index and `.git` directory never enter a writable candidate
- * root. The copy is deleted afterwards, also on failure.
+ * root. The copy is deleted afterwards, also on failure. A SIGKILL or crash
+ * skips that cleanup; the copy then stays in the OS temp directory, which the
+ * OS clears. It holds only the committed tree: no Git metadata or credentials.
  */
 export async function withCandidateCopy<T>(
   workspacePath: string,
