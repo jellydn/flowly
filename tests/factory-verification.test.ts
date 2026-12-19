@@ -56,10 +56,11 @@ describe('FactoryVerificationRunner', () => {
     const workspace = await temporaryWorkspace();
     const runner = new FactoryVerificationRunner({ maxOutputBytes: 400 });
 
-    // Test runners print the failure summary last, after the output that fills the cap.
+    // Test runners print the failure summary last, after output that fills the cap.
+    // Each ✔ is 3 bytes, so both cuts fall inside a character.
     const [result] = await runner.run(
       [
-        'printf START; head -c 5000 /dev/zero | tr "\\0" x; printf "not ok: last line"; printf failure >&2; exit 7',
+        'printf START; yes ✔ | head -n 2000 | tr -d "\\n"; printf "not ok: last line"; printf failure >&2; exit 7',
       ],
       workspace,
     );
@@ -71,14 +72,14 @@ describe('FactoryVerificationRunner', () => {
     assert.equal(result.exitCode, 7);
     assert.match(
       result.stdout,
-      /^STARTx+\n\[\.\.\. \d+ bytes omitted \.\.\.\]\nx+not ok: last line$/s,
+      /^START✔+\n\[\.\.\. \d+ bytes omitted \.\.\.\]\n✔+not ok: last line$/s,
     );
     assert.ok(Buffer.byteLength(result.stdout) <= 400, result.stdout);
     const omitted = Number(/(\d+) bytes omitted/.exec(result.stdout)![1]);
     const kept = Buffer.byteLength(
       result.stdout.replace(/\n\[\.\.\. \d+ bytes omitted \.\.\.\]\n/, ''),
     );
-    assert.equal(kept + omitted, 5 + 5000 + 17);
+    assert.equal(kept + omitted, 5 + 6000 + 17);
     assert.equal(result.stderr, 'failure');
     assert.equal(result.timedOut, false);
     // A small limit keeps only the end.

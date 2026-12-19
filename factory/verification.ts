@@ -179,12 +179,33 @@ export function createBoundedOutput(limit: number): {
       if (total === head.length + tail.length) return Buffer.concat([head, tail]).toString('utf8');
       // Sized for `total` digits, which is at least the omitted count, so the result fits.
       const markerBytes = Buffer.byteLength(`\n[... ${total} bytes omitted ...]\n`);
-      const keptTail = Math.min(tail.length, limit - head.length - markerBytes);
-      if (keptTail < 1) return tail.toString('utf8');
-      const omitted = total - head.length - keptTail;
-      return `${head.toString('utf8')}\n[... ${omitted} bytes omitted ...]\n${tail.subarray(-keptTail).toString('utf8')}`;
+      const room = limit - head.length - markerBytes;
+      if (room < 1) return withoutLeadingFragment(tail).toString('utf8');
+      const keptHead = withoutTrailingFragment(head);
+      const keptTail = withoutLeadingFragment(tail.subarray(-Math.min(tail.length, room)));
+      const omitted = total - keptHead.length - keptTail.length;
+      return `${keptHead.toString('utf8')}\n[... ${omitted} bytes omitted ...]\n${keptTail.toString('utf8')}`;
     },
   };
+}
+
+// A cut can split a UTF-8 character. Decoding the fragment adds U+FFFD bytes,
+// which could push the output over its limit, so the cuts drop fragments.
+
+function withoutLeadingFragment(bytes: Buffer): Buffer {
+  let start = 0;
+  while (start < Math.min(3, bytes.length) && (bytes[start] & 0xc0) === 0x80) start++;
+  return bytes.subarray(start);
+}
+
+function withoutTrailingFragment(bytes: Buffer): Buffer {
+  for (let index = bytes.length - 1; index >= Math.max(0, bytes.length - 4); index--) {
+    const byte = bytes[index];
+    if ((byte & 0xc0) === 0x80) continue;
+    const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return index + length > bytes.length ? bytes.subarray(0, index) : bytes;
+  }
+  return bytes;
 }
 
 function terminateProcessGroup(pid: number | undefined): void {
