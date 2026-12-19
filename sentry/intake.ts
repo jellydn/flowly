@@ -12,17 +12,24 @@ import {
   readReport,
   renderIssueBody,
   sentryIssueMarker,
+  type SentryReport,
 } from './report.ts';
 
 /** The only label the intake adds. Never `factory`. */
 export const SENTRY_TRIAGE_LABEL = 'sentry';
+
+/**
+ * Pages of 100 issues read to find the marker. A miss creates a duplicate, so
+ * the bound is high; ADR 0033 records the limit.
+ */
+const MAX_LIST_PAGES = 100;
 
 /** One GitHub issue as the intake reads it. */
 export type SentryTrackedIssue = { number: number; body: string | null; state: 'open' | 'closed' };
 
 /** The narrow GitHub surface the intake needs; `GitHubClient` implements it. */
 export type SentryIssueTracker = {
-  listIssuesWithLabel(label: string): Promise<SentryTrackedIssue[]>;
+  listIssuesWithLabel(label: string, maxPages: number): Promise<SentryTrackedIssue[]>;
   createIssue(input: {
     title: string;
     body: string;
@@ -40,6 +47,7 @@ export type SentryWebhookRequest = {
 export type SentryWebhookResult =
   | { httpStatus: 401; outcome: 'rejected'; reason: string }
   | { httpStatus: 400; outcome: 'invalid'; reason: string }
+  | { httpStatus: 502; outcome: 'failed'; reason: string }
   | { httpStatus: 200; outcome: 'ignored'; reason: string }
   | { httpStatus: 200; outcome: 'created' | 'updated' | 'unchanged'; issueNumber: number };
 
@@ -69,7 +77,7 @@ export function createSentryIntake({ secret, tracker }: SentryIntakeOptions) {
   const queues = new Map<string, Promise<unknown>>();
 
   function serialize<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const run = (queues.get(key) ?? Promise.resolve()).then(work, work);
+    const run = (queues.get(key) ?? Promise.resolve()).then(work);
     const settled = run.catch(() => undefined);
     queues.set(key, settled);
     void settled.then(() => {
@@ -96,29 +104,39 @@ export function createSentryIntake({ secret, tracker }: SentryIntakeOptions) {
     if ('ignored' in parsed) return { httpStatus: 200, outcome: 'ignored', reason: parsed.ignored };
     const delivery = parsed.report;
 
-    return serialize(delivery.issueId, async () => {
-      const marker = sentryIssueMarker(delivery.issueId);
-      const issues = await tracker.listIssuesWithLabel(SENTRY_TRIAGE_LABEL);
-      const existing = issues.find((issue) => issue.body?.includes(marker));
-
-      if (!existing) {
-        const created = await tracker.createIssue({
-          title: issueTitle(delivery),
-          body: renderIssueBody(delivery),
-          labels: [SENTRY_TRIAGE_LABEL],
-        });
-        return { httpStatus: 200, outcome: 'created', issueNumber: created.number };
-      }
-
-      const previousBody = existing.body ?? '';
-      const report = mergeReports(readReport(previousBody), delivery);
-      const body = renderIssueBody(report, previousBody);
-      const reopen = delivery.kind === 'regressed' && existing.state === 'closed';
-      if (body === previousBody && !reopen) {
-        return { httpStatus: 200, outcome: 'unchanged', issueNumber: existing.number };
-      }
-      await tracker.updateIssue(existing.number, { body, ...(reopen ? { state: 'open' } : {}) });
-      return { httpStatus: 200, outcome: 'updated', issueNumber: existing.number };
-    });
+    // Each delivery reads current GitHub state, so Sentry's next delivery
+    // repairs a failed write; the queue moves on after a failure.
+    return serialize(delivery.issueId, () => writeIssue(delivery)).catch(
+      (): SentryWebhookResult => ({
+        httpStatus: 502,
+        outcome: 'failed',
+        reason: 'GitHub request failed',
+      }),
+    );
   };
+
+  async function writeIssue(delivery: SentryReport): Promise<SentryWebhookResult> {
+    const marker = sentryIssueMarker(delivery.issueId);
+    const issues = await tracker.listIssuesWithLabel(SENTRY_TRIAGE_LABEL, MAX_LIST_PAGES);
+    const existing = issues.find((issue) => issue.body?.includes(marker));
+
+    if (!existing) {
+      const created = await tracker.createIssue({
+        title: issueTitle(delivery),
+        body: renderIssueBody(delivery),
+        labels: [SENTRY_TRIAGE_LABEL],
+      });
+      return { httpStatus: 200, outcome: 'created', issueNumber: created.number };
+    }
+
+    const previousBody = existing.body ?? '';
+    const report = mergeReports(readReport(previousBody), delivery);
+    const body = renderIssueBody(report, previousBody);
+    const reopen = delivery.kind === 'regressed' && existing.state === 'closed';
+    if (body === previousBody && !reopen) {
+      return { httpStatus: 200, outcome: 'unchanged', issueNumber: existing.number };
+    }
+    await tracker.updateIssue(existing.number, { body, ...(reopen ? { state: 'open' } : {}) });
+    return { httpStatus: 200, outcome: 'updated', issueNumber: existing.number };
+  }
 }

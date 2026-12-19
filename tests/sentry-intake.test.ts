@@ -187,6 +187,28 @@ describe('Sentry intake', () => {
     assert.deepEqual(issue.labels, [SENTRY_TRIAGE_LABEL]);
   });
 
+  test('a failed GitHub call answers 502 and the next delivery still writes the issue', async () => {
+    const { tracker, issues } = fakeTracker();
+    const createIssue = tracker.createIssue;
+    let failures = 1;
+    tracker.createIssue = async (input) => {
+      if (failures-- > 0) throw new Error('GitHub API POST /issues failed with 503');
+      return createIssue(input);
+    };
+    const handle = createSentryIntake({ secret: SECRET, tracker });
+    const created = delivery('issue', fixture('issue-created.json'));
+
+    const [failed, retried] = await Promise.all([handle(created), handle(created)]);
+
+    assert.deepEqual(failed, {
+      httpStatus: 502,
+      outcome: 'failed',
+      reason: 'GitHub request failed',
+    });
+    assert.deepEqual(retried, { httpStatus: 200, outcome: 'created', issueNumber: 100 });
+    assert.equal(issues.length, 1);
+  });
+
   test('other actions and resources are ignored without GitHub calls', async () => {
     const { tracker, writes } = fakeTracker();
     const handle = createSentryIntake({ secret: SECRET, tracker });

@@ -292,10 +292,10 @@ export class GitHubClient {
   }
 
   /** GET /repos/{owner}/{repo}/issues?labels={label}&state=all — issues only, not PRs. */
-  async listIssuesWithLabel(label: string): Promise<GitHubIssueSummary[]> {
+  async listIssuesWithLabel(label: string, maxPages = 10): Promise<GitHubIssueSummary[]> {
     const items = await this.listPages<GitHubIssueSummary & { pull_request?: unknown }>(
       `/repos/${this.owner}/${this.repo}/issues`,
-      10,
+      maxPages,
       { state: 'all', labels: label },
     );
     return items.filter((item) => !item.pull_request);
