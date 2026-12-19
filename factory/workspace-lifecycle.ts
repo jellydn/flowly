@@ -170,8 +170,9 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     await this.finish(id, 'cancelled', this.retention.cancelledMs, 'workspace.cancelled', fence);
   }
 
-  async suspend(id: string): Promise<FactoryWorkspace> {
+  async suspend(id: string, fence?: number): Promise<FactoryWorkspace> {
     const current = await this.require(id);
+    assertFence(current, fence);
     this.assertNotCleaning(current);
     if (current.state === 'suspended') return current;
     this.assertTransition(current, ['allocated', 'hydrated', 'active']);
@@ -179,6 +180,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       ...current,
       state: 'suspended',
       lastUsedAt: this.now(),
+      fence: raisedFence(current, fence),
     });
     await this.emit('workspace.suspended', next, 'Workspace suspended for later resume.');
     return next;
@@ -232,8 +234,9 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return this.toGitWorkspace(next);
   }
 
-  async retainForDebugging(id: string): Promise<FactoryWorkspace> {
+  async retainForDebugging(id: string, fence?: number): Promise<FactoryWorkspace> {
     const current = await this.require(id);
+    assertFence(current, fence);
     this.assertNotCleaning(current);
     this.assertTransition(current, ['completed', 'failed', 'cancelled', 'active', 'suspended']);
     const now = this.now();
@@ -242,6 +245,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       state: 'retained-for-debugging',
       lastUsedAt: now,
       retentionUntil: now + this.retention.debugMs,
+      fence: raisedFence(current, fence),
     });
     await this.emit('workspace.retained', next, 'Workspace retained for debugging.');
     return next;
