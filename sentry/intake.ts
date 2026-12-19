@@ -102,10 +102,9 @@ export function createSentryIntake({ secret, tracker }: SentryIntakeOptions) {
       const existing = issues.find((issue) => issue.body?.includes(marker));
 
       if (!existing) {
-        const report = mergeReports(undefined, delivery);
         const created = await tracker.createIssue({
-          title: issueTitle(report),
-          body: renderIssueBody(report),
+          title: issueTitle(delivery),
+          body: renderIssueBody(delivery),
           labels: [SENTRY_TRIAGE_LABEL],
         });
         return { httpStatus: 200, outcome: 'created', issueNumber: created.number };

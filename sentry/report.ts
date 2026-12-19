@@ -212,7 +212,7 @@ function renderBlock(report: SentryReport): string {
     '## Sentry error',
     '',
     `- **Sentry issue:** ${link}`,
-    `- **Status:** ${report.kind ?? 'new'}`,
+    `- **Status:** ${report.kind ?? 'not reported yet'}`,
     `- **Level:** ${value(report.level)}`,
     `- **Release:** ${value(report.release)}`,
     `- **Event count:** ${value(report.eventCount)}`,
