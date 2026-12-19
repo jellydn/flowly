@@ -8,7 +8,7 @@ Proposed
 
 ## Context
 
-ADR 0014 (PR #221) defines five measures for the "Flowly builds Flowly"
+[ADR 0014](./0014-flowly-builds-flowly-milestone.md) defines five measures for the "Flowly builds Flowly"
 milestone, and the owner approved their targets on 2026-12-19. Issue #183 must
 report the held-out pilot against them. No command computes the measures today.
 Run events (`factory/events.ts`) hold the run history, and GitHub holds PR,

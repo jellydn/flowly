@@ -102,6 +102,12 @@ AND version < (SELECT version FROM factory_runs WHERE id = run_id);
 VACUUM;
 ```
 
+A run can hold more than one attempt: `npm run factory -- runs retry <run-id>`
+starts the next attempt of a failed run ([ADR 0021](./adr/0021-factory-run-retry.md)).
+Its effects carry `runAttempt`, so the push and draft PR of each attempt have
+their own journal entries. The command writes the journal only; the issue mirror
+shows the new attempt after the worker's next save.
+
 Keep encrypted backups for as long as your policy requires, for example 30 days
 of hourly copies and one copy each month for a year.
 
