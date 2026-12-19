@@ -51,6 +51,13 @@ Only its first local slice is implemented ([ADR 0020](../../docs/adr/0020-local-
 `FLOWLY_PROJECT` selects a registered read-only project for the repo assistant, eval
 CLI and memory CLI. Worktrees, VPS intake and connected runners are not implemented.
 
+Proposed [ADR 0014](../../docs/adr/0014-flowly-builds-flowly-milestone.md) sets the
+"Flowly builds Flowly" milestone: an issue goes through plan, implement, test, review,
+and a bounded repair loop to one draft PR, measured by task success, cost per accepted
+PR, interventions, issue-to-PR time, and post-merge defects. The repair loop and the
+metrics command are not implemented yet; the goal package is
+[`docs/goals/flowly-builds-flowly/`](../../docs/goals/flowly-builds-flowly/goal.md).
+
 [ADR 0012](../../docs/adr/0012-experimental-sprite-executor.md) records a rejected
 proposal for a Fly.io Sprite executor. Usage-based billing has no fixed cost limit,
 so Flowly does not implement it. `FLOWLY_EXECUTOR` selects `local` (default) or the
