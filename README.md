@@ -144,6 +144,10 @@ Residual risks:
 - The branch is on the remote before the review runs. A failed review does not remove pushed content, so keep secrets out of candidates and use branch protection.
 - Operator confirmation trusts whoever controls the VPS environment. It is not a multi-user identity or approval service. Revisit ADR 0010 before shared use.
 
+### Run state on a VPS (opt-in run journal)
+
+In GitHub Actions the run state lives in a hidden comment on the source issue, and the workflow's per-issue concurrency group keeps one writer. A supervised worker with a persistent disk can set `FACTORY_RUN_DB` instead. Flowly then keeps runs in a local SQLite journal, where each save is one transaction and only one process can create each revision. The worker records each push and draft PR before the call. After a crash, a replay reads the remote result before it calls again, so it does not create a second draft PR. `npm run factory -- runs explain <id>` shows an effect without a confirmed result as `uncertain`. The issue comment becomes a mirror. See [ADR 0016](./docs/adr/0016-factory-run-effect-journal.md) and the [run journal runbook](./docs/factory-run-journal.md) for mounts, backups, and restore.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.
@@ -197,7 +201,7 @@ The autonomy policy must allow `implement-and-verify`. Without a policy, the run
 | `FLOWLY_VM_MEMORY_MB`                     | `4096`                                              | Memory for each VM in MiB (512–16384).                                    |
 | `FLOWLY_RUN_TIMEOUT`                      | `1800`                                              | Timeout in seconds for each command in the VM (1–7200).                   |
 | `FLOWLY_MAX_ATTEMPTS`                     | `3`                                                 | Maximum attempts for each run (1–10).                                     |
-| `FACTORY_RUN_STORE`                       | required                                            | Local run-state directory. The orphan VM sweep reads it at startup.       |
+| `FACTORY_RUN_STORE` or `FACTORY_RUN_DB`   | required (one)                                      | Local run state. The orphan VM sweep reads it at startup.                 |
 | `FACTORY_AUTONOMY_POLICY`                 | unset (`plan-only`)                                 | Policy file. It must allow `implement-and-verify` for the VMs to run.     |
 | `FACTORY_MODEL`                           | `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free` | Model for classification, planning, implementation, and review (on host). |
 | `OPENROUTER_API_KEY`                      | unset                                               | Model key. It stays on the host and never goes into a VM.                 |
