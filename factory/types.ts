@@ -145,6 +145,23 @@ export type FactoryRunExecution = {
   vmName?: string;
 };
 
+/**
+ * Journal entry for one remote side effect. It is recorded as `uncertain`
+ * before the call and becomes `confirmed` only after the exact remote result
+ * is known, so a crash between the two leaves `uncertain`, not false success.
+ */
+export type FactoryRunEffect = {
+  kind: 'push' | 'draft-pr';
+  /** Remote identity to reconcile: the branch and, for a push, the exact commit. */
+  branch: string;
+  commitSha?: string;
+  /** Set when a draft-pr effect is confirmed. */
+  prNumber?: number;
+  /** The lease attempt that recorded the intent. */
+  attempt: number;
+  status: 'uncertain' | 'confirmed';
+};
+
 export type FactoryRun = {
   id: string;
   task: FactoryTask;
@@ -165,6 +182,8 @@ export type FactoryRun = {
   planningStartedAt?: number;
   implementationLease?: FactoryImplementationLease;
   execution?: FactoryRunExecution;
+  /** At most one entry per effect kind. */
+  effects?: FactoryRunEffect[];
   /** Durable event history, persisted atomically with each run transition. */
   events?: FactoryRunEvent[];
 };

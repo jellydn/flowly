@@ -64,13 +64,34 @@ export async function runIndependentReviewAndPublish(
     );
     if (!factoryAutonomyGateAllowed(reviewed, 'publication')) return reviewed;
   }
-  let pullRequest;
+  let prNumber: number;
   try {
+    if (!reviewed.branch) {
+      throw new Error(`Factory run ${reviewed.id} has no factory-owned branch.`);
+    }
     const publisher = bindDraftPublisher(
       dependencies.publisher,
       stageCapabilitiesFromAudit(reviewed.capabilities, 'publisher'),
     );
-    pullRequest = await publisher.publish(reviewed);
+    // An uncertain publication is reconciled by this run's marker on the branch's draft PRs.
+    const result = await dependencies.orchestrator.runEffect(
+      reviewed.id,
+      { kind: 'draft-pr', branch: reviewed.branch },
+      {
+        async perform() {
+          const pullRequest = await publisher.publish(reviewed);
+          if (pullRequest.state !== 'open' || !pullRequest.draft) {
+            throw new Error('Factory publisher refused a non-draft pull request.');
+          }
+          return { prNumber: pullRequest.number };
+        },
+        async reconcile() {
+          const pullRequest = await publisher.find(reviewed);
+          return pullRequest ? { prNumber: pullRequest.number } : null;
+        },
+      },
+    );
+    prNumber = result.prNumber!;
   } catch (error) {
     await dependencies.orchestrator.applyAutonomyEvent(
       reviewed.id,
@@ -81,13 +102,10 @@ export async function runIndependentReviewAndPublish(
     );
     throw error;
   }
-  if (pullRequest.state !== 'open' || !pullRequest.draft) {
-    throw new Error('Factory publisher refused a non-draft pull request.');
-  }
-  const published = await dependencies.orchestrator.recordDraftPr(reviewed.id, pullRequest.number);
+  const published = await dependencies.orchestrator.recordDraftPr(reviewed.id, prNumber);
   await dependencies.progress?.publish(
     published.task,
-    `Factory draft PR #${pullRequest.number} created. Flowly will not merge or approve it.`,
+    `Factory draft PR #${prNumber} created. Flowly will not merge or approve it.`,
   );
   return dependencies.orchestrator.complete(published.id);
 }

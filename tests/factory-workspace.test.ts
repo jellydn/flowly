@@ -478,6 +478,9 @@ function fakeGit(
     async isPristine() {
       return true;
     },
+    async remoteBranchSha() {
+      return null;
+    },
     async resolveSha() {
       return options.sha ?? SHA;
     },

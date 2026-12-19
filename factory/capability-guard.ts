@@ -212,6 +212,10 @@ export function bindGitMutator(
       assertGitRead(manifest);
       return git.isPristine(workspace, commitSha);
     },
+    async remoteBranchSha(workspace) {
+      assertGitRead(manifest);
+      return git.remoteBranchSha(workspace);
+    },
     complete: git.complete ? (id, fence) => git.complete!(id, fence) : undefined,
     fail: git.fail ? (id, fence) => git.fail!(id, fence) : undefined,
   };
@@ -239,13 +243,13 @@ export function bindDraftPublisher(
   manifest: StageCapabilityManifest,
 ): FactoryDraftPrPublisher {
   assertPublisherCannotEscalate(publisher, manifest.stage);
+  // Checked at bind time, so a denied publication fails before its intent is journaled.
+  assertGitHubAction(manifest, 'create-draft-pr');
+  assertContextSource(manifest, 'structured-implementation');
+  assertContextSource(manifest, 'structured-review');
   return {
-    publish: async (run: FactoryRun) => {
-      assertGitHubAction(manifest, 'create-draft-pr');
-      assertContextSource(manifest, 'structured-implementation');
-      assertContextSource(manifest, 'structured-review');
-      return publisher.publish(run);
-    },
+    publish: (run: FactoryRun) => publisher.publish(run),
+    find: (run: FactoryRun) => publisher.find(run),
   } as FactoryDraftPrPublisher;
 }
 
