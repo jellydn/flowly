@@ -127,6 +127,23 @@ Important limits:
 
 The factory autonomy defaults to `plan-only` and only proceeds on explicit policy evidence or confirmation (see `.planning/codebase/ARCHITECTURE.md`); repository memory, graduated autonomy, and migration campaigns are implemented in the factory code and covered by the deterministic safety tests, with design rationale in the [ADRs](./docs/adr/README.md).
 
+### Operator approval
+
+Approval is simple on purpose. [ADR 0010](./docs/adr/0010-vps-pilot-and-provider-policy.md) records the decision for the single-owner VPS pilot.
+
+- **The default is `plan-only`.** Without `FACTORY_AUTONOMY_POLICY`, the run records a plan and stops before implementation.
+- **Only the operator grants authority.** The operator sets the policy file and `FACTORY_CONFIRM_BOUNDARY` (`implementation` or `publication`) on their own VPS. A confirmation advances one run past one boundary. A failure event on the run cancels it. Issue text, labels, repository content, and model output cannot set either value.
+- **Checks come before push. Review comes before the draft.** Flowly pushes the `factory/*` branch only after the verification commands pass. An independent reviewer then reads the diff before the draft PR opens. There is no review-before-push step and no approval for each commit.
+- **A red review can still open a draft.** When the policy allows publication, a review with findings still publishes a draft PR. The PR body lists the findings and says "Ready for human review: no".
+- **Flowly never approves, merges, or deploys.** Human GitHub review stays the final step.
+
+Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding.
+
+Residual risks:
+
+- The branch is on the remote before the review runs. A failed review does not remove pushed content, so keep secrets out of candidates and use branch protection.
+- Operator confirmation trusts whoever controls the VPS environment. It is not a multi-user identity or approval service. Revisit ADR 0010 before shared use.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.
@@ -167,7 +184,7 @@ REPOSITORY_PATH=/path/to/target-checkout \
 npm run run-factory
 ```
 
-The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format.
+The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory runs. A `security-failure` demotes until you change the policy `version` to reset it ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
 
 ### Configuration
 
@@ -353,7 +370,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0017)
+  adr/          # architecture decision records (0001–0019)
 ```
 
 ## Development

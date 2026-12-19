@@ -4,6 +4,7 @@ import {
   FACTORY_AUTONOMY_LEVELS,
   type FactoryAutonomyAudit,
   type FactoryAutonomyBoundary,
+  type FactoryAutonomyEvent,
   type FactoryAutonomyEvidence,
   type FactoryAutonomyLevel,
   type FactoryAutonomyPolicy,
@@ -14,6 +15,8 @@ import {
 const autonomyLevelSchema = v.picklist(FACTORY_AUTONOMY_LEVELS);
 const autonomyEventSchema = v.picklist(FACTORY_AUTONOMY_EVENTS);
 const rateSchema = v.pipe(v.number(), v.minValue(0), v.maxValue(1));
+/** Demotion events other than `security-failure` expire after this many newer runs (ADR 0019). */
+const DEMOTION_WINDOW_RUNS = 10;
 
 export const factoryAutonomyPolicySchema = v.object({
   version: v.pipe(v.string(), v.minLength(1)),
@@ -57,10 +60,13 @@ export function evaluateFactoryAutonomy(
   policyValue: FactoryAutonomyPolicy | undefined,
   runs: FactoryRun[],
 ): FactoryAutonomyAudit {
-  const evidence = summarizeFactoryOutcomes(runs);
-  if (!policyValue) {
+  const policy = policyValue && parseFactoryAutonomyPolicy(policyValue);
+  const policyVersion = policy?.version ?? 'implicit-plan-only-v1';
+  const demotions = classifyDemotionEvents(runs, policyVersion);
+  const evidence = summarizeFactoryOutcomes(runs, demotions.active);
+  if (!policy) {
     return {
-      policyVersion: 'implicit-plan-only-v1',
+      policyVersion,
       evidence,
       effectiveLevel: 'plan-only',
       explanation: ['No autonomy policy configured; defaulted to Plan only.'],
@@ -68,7 +74,6 @@ export function evaluateFactoryAutonomy(
     };
   }
 
-  const policy = parseFactoryAutonomyPolicy(policyValue);
   let effectiveLevel = policy.promotionEnabled
     ? 'plan-only'
     : minLevel(policy.defaultLevel, policy.maximumLevel);
@@ -115,6 +120,9 @@ export function evaluateFactoryAutonomy(
       explanation.push(`${event} immediately demoted the run to at most ${demotedLevel}.`);
     }
   }
+  for (const { event, reason } of demotions.expired) {
+    if (policy.demotions[event]) explanation.push(`${event} no longer demotes: ${reason}`);
+  }
   return {
     policyVersion: policy.version,
     evidence,
@@ -157,7 +165,10 @@ export function applyFactoryAutonomyEvent(
   };
 }
 
-export function summarizeFactoryOutcomes(runs: FactoryRun[]): FactoryAutonomyEvidence {
+export function summarizeFactoryOutcomes(
+  runs: FactoryRun[],
+  demotionEvents: FactoryAutonomyEvent[],
+): FactoryAutonomyEvidence {
   const verificationRuns = runs.filter(
     (run) => run.implementation && run.implementation.commands.length > 0,
   );
@@ -183,8 +194,69 @@ export function summarizeFactoryOutcomes(runs: FactoryRun[]): FactoryAutonomyEvi
     publicationSamples: publicationRuns.length,
     publicationSuccesses,
     publicationSuccessRate: rate(publicationSuccesses, publicationRuns.length),
-    events: [...new Set(runs.flatMap((run) => run.autonomyEvents ?? []))].sort(),
+    events: demotionEvents,
   };
+}
+
+/**
+ * Splits history events into those that still demote and those that expired (ADR 0019).
+ * `security-failure` ignores the run window: it demotes until a human changes the policy
+ * version. A run without a recorded policy version still counts, so the check fails closed.
+ */
+function classifyDemotionEvents(
+  runs: FactoryRun[],
+  policyVersion: string,
+): {
+  active: FactoryAutonomyEvent[];
+  expired: { event: FactoryAutonomyEvent; reason: string }[];
+} {
+  const recentRunIds = new Set(newestRuns(runs, DEMOTION_WINDOW_RUNS).map((run) => run.id));
+  const active = new Set<FactoryAutonomyEvent>();
+  const resetVersions = new Set<string>();
+  const olderEvents = new Set<FactoryAutonomyEvent>();
+  for (const run of runs) {
+    for (const event of run.autonomyEvents ?? []) {
+      if (event === 'security-failure') {
+        const recordedVersion = run.autonomy?.policyVersion;
+        if (recordedVersion === undefined || recordedVersion === policyVersion) active.add(event);
+        else resetVersions.add(recordedVersion);
+      } else if (recentRunIds.has(run.id)) {
+        active.add(event);
+      } else {
+        olderEvents.add(event);
+      }
+    }
+  }
+  const expired = [...olderEvents]
+    .filter((event) => !active.has(event))
+    .map((event) => ({
+      event,
+      reason: `it appears only in runs older than the last ${DEMOTION_WINDOW_RUNS}.`,
+    }));
+  if (resetVersions.size > 0 && !active.has('security-failure')) {
+    expired.push({
+      event: 'security-failure',
+      reason: `it was recorded under policy ${[...resetVersions].sort().join(', ')}, and changing the policy version to ${policyVersion} reset it.`,
+    });
+  }
+  return {
+    active: [...active].sort(),
+    expired: expired.sort((a, b) => a.event.localeCompare(b.event)),
+  };
+}
+
+function newestRuns(runs: FactoryRun[], count: number): FactoryRun[] {
+  return runs
+    .toSorted(
+      (left, right) => runCreatedAt(right) - runCreatedAt(left) || left.id.localeCompare(right.id),
+    )
+    .slice(0, count);
+}
+
+// The event log is append-only and starts with `run.started` at creation; runs saved
+// before event logs existed fall back to their last update time.
+function runCreatedAt(run: FactoryRun): number {
+  return run.events?.[0]?.timestamp ?? run.updatedAt;
 }
 
 export function decideFactoryAutonomyGate(
