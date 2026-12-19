@@ -158,6 +158,11 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return this.git.isPristine(workspace, commitSha);
   }
 
+  async remoteBranchSha(workspace: FactoryGitWorkspace): Promise<string | null> {
+    await this.assertUsable(workspace);
+    return this.git.remoteBranchSha(workspace);
+  }
+
   async complete(id: string, fence?: number): Promise<void> {
     await this.finish(id, 'completed', this.retention.completedMs, 'workspace.completed', fence);
   }

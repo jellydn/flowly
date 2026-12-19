@@ -145,6 +145,27 @@ Important limits:
 
 The factory autonomy defaults to `plan-only` and only proceeds on explicit policy evidence or confirmation (see `.planning/codebase/ARCHITECTURE.md`); repository memory, graduated autonomy, and migration campaigns are implemented in the factory code and covered by the deterministic safety tests, with design rationale in the [ADRs](./docs/adr/README.md).
 
+### Operator approval
+
+Approval is simple on purpose. [ADR 0010](./docs/adr/0010-vps-pilot-and-provider-policy.md) records the decision for the single-owner VPS pilot.
+
+- **The default is `plan-only`.** Without `FACTORY_AUTONOMY_POLICY`, the run records a plan and stops before implementation.
+- **Only the operator grants authority.** The operator sets the policy file and `FACTORY_CONFIRM_BOUNDARY` (`implementation` or `publication`) on their own VPS. A confirmation advances one run past one boundary. A failure event on the run cancels it. Issue text, labels, repository content, and model output cannot set either value.
+- **Checks come before push. Review comes before the draft.** Flowly pushes the `factory/*` branch only after the verification commands pass. An independent reviewer then reads the diff before the draft PR opens. There is no review-before-push step and no approval for each commit.
+- **A red review can still open a draft.** When the policy allows publication, a review with findings still publishes a draft PR. The PR body lists the findings and says "Ready for human review: no".
+- **Flowly never approves, merges, or deploys.** Human GitHub review stays the final step.
+
+Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding.
+
+Residual risks:
+
+- The branch is on the remote before the review runs. A failed review does not remove pushed content, so keep secrets out of candidates and use branch protection.
+- Operator confirmation trusts whoever controls the VPS environment. It is not a multi-user identity or approval service. Revisit ADR 0010 before shared use.
+
+### Run state on a VPS (opt-in run journal)
+
+In GitHub Actions the run state lives in a hidden comment on the source issue, and the workflow's per-issue concurrency group keeps one writer. A supervised worker with a persistent disk can set `FACTORY_RUN_DB` instead. Flowly then keeps runs in a local SQLite journal, where each save is one transaction and only one process can create each revision. The worker records each push and draft PR before the call. After a crash, a replay reads the remote result before it calls again, so it does not create a second draft PR. `npm run factory -- runs explain <id>` shows an effect without a confirmed result as `uncertain`. The issue comment becomes a mirror. See [ADR 0016](./docs/adr/0016-factory-run-effect-journal.md) and the [run journal runbook](./docs/factory-run-journal.md) for mounts, backups, and restore.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.
@@ -185,7 +206,7 @@ REPOSITORY_PATH=/path/to/target-checkout \
 npm run run-factory
 ```
 
-The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format.
+The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory runs. A `security-failure` demotes until you change the policy `version` to reset it ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
 
 ### Configuration
 
@@ -198,7 +219,7 @@ The autonomy policy must allow `implement-and-verify`. Without a policy, the run
 | `FLOWLY_VM_MEMORY_MB`                     | `4096`                                              | Memory for each VM in MiB (512–16384).                                    |
 | `FLOWLY_RUN_TIMEOUT`                      | `1800`                                              | Timeout in seconds for each command in the VM (1–7200).                   |
 | `FLOWLY_MAX_ATTEMPTS`                     | `3`                                                 | Maximum attempts for each run (1–10).                                     |
-| `FACTORY_RUN_STORE`                       | required                                            | Local run-state directory. The orphan VM sweep reads it at startup.       |
+| `FACTORY_RUN_STORE` or `FACTORY_RUN_DB`   | required (one)                                      | Local run state. The orphan VM sweep reads it at startup.                 |
 | `FACTORY_AUTONOMY_POLICY`                 | unset (`plan-only`)                                 | Policy file. It must allow `implement-and-verify` for the VMs to run.     |
 | `FACTORY_MODEL`                           | `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free` | Model for classification, planning, implementation, and review (on host). |
 | `OPENROUTER_API_KEY`                      | unset                                               | Model key. It stays on the host and never goes into a VM.                 |

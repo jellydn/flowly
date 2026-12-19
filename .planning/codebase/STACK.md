@@ -61,7 +61,7 @@
 - `.env.example` documents every variable; copy to `.env`
 - `REPOSITORY_PATH` (default `../oak`), `REPO_ASSISTANT_MODEL` (default `openrouter/qwen/qwen3-coder`), `REPO_ASSISTANT_MAX_STEPS` (default 8), `REPO_ASSISTANT_DEBUG`, `REPO_ASSISTANT_SEARCH_FALLBACK` (search→read fallback, off by default), reliability vars (`REPO_ASSISTANT_MAX_ATTEMPTS`, `*_DELAY_MS`, `*_TIMEOUT_MS`), and failure-injection vars
 - PR review: `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `PR_NUMBER`, `BASE_SHA`, `HEAD_SHA`, `PR_REVIEW_MAX_*`, specialist/advisor settings
-- Factory: `FACTORY_MODEL`, `FACTORY_WORKSPACE_ROOT`, `FACTORY_WORKSPACE_STORE`, `FACTORY_RUN_STORE`, `FACTORY_AUTONOMY_POLICY`, restrict-only `FACTORY_CAPABILITY_POLICY`, one-run `FACTORY_CONFIRM_BOUNDARY`, and repository-learning settings
+- Factory: `FACTORY_MODEL`, `FACTORY_WORKSPACE_ROOT`, `FACTORY_WORKSPACE_STORE`, `FACTORY_RUN_STORE`, opt-in SQLite run journal `FACTORY_RUN_DB`, `FACTORY_AUTONOMY_POLICY`, restrict-only `FACTORY_CAPABILITY_POLICY`, one-run `FACTORY_CONFIRM_BOUNDARY`, and repository-learning settings
 - Event router: `GITHUB_EVENT_NAME/PATH`, `EVENT_ROUTER_CONFIG/STORE/DEBUG`
 - Projects: `FLOWLY_PROJECT`, `FLOWLY_PROJECT_CWD`, `FLOWLY_HOME` select a registered local project and its state directory (ADR 0020)
 - Evaluation: `FLOWLY_EVAL_RESULTS_DIR`, `FLOWLY_EVAL_API_KEY`, and `FLOWLY_EVAL_BASE_URL`; legacy `FLUE_EVAL_*` names remain fallbacks; each configured model can select its own provider, key variable, and base URL
