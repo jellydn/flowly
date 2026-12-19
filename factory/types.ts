@@ -54,6 +54,33 @@ export type ImplementationResult = {
   commitSha: string;
   changedFiles: string[];
   commands: Array<{ command: string; exitCode: number }>;
+  /** Implementer spend in USD, set only when the implementer reported it. */
+  costUsd?: number;
+  /** The first failed check with the tail of its output, for a repair round (ADR 0024). */
+  failedCheck?: FactoryFailedCheck;
+};
+
+export type FactoryFailedCheck = { command: string; exitCode: number; output: string };
+
+/**
+ * Isolated evidence that starts a repair round (ADR 0024): reviewer findings
+ * and failed-check output of the round before. Never implementer scratch.
+ */
+export type FactoryRepairRequest = {
+  /** 1 for the first repair round. */
+  round: number;
+  reason: 'review' | 'verification';
+  findings: string[];
+  failedChecks: FactoryFailedCheck[];
+  /** Known implementer spend of the earlier rounds; absent when a round's cost is unknown. */
+  spentUsd?: number;
+};
+
+/** Bounds of the repair loop inside one run. Without it, a run does not repair. */
+export type FactoryRepairPolicy = {
+  maxRounds: number;
+  /** When set, a round whose implementer cost is unknown stops the loop (fail closed). */
+  maxSpendUsd?: number;
 };
 
 /** The independent review outcome. It contains evidence, not agent scratch context. */
@@ -97,6 +124,7 @@ export type FactoryAutonomyPolicy = {
     publicationSuccessRate: number;
   };
   demotions: Partial<Record<FactoryAutonomyEvent, FactoryAutonomyLevel>>;
+  repair?: FactoryRepairPolicy;
 };
 
 export type FactoryAutonomyEvidence = {
@@ -178,10 +206,13 @@ export type FactoryRunAttempt = {
   failure?: string;
   branch?: string;
   implementation?: ImplementationResult;
+  review?: ReviewVerdict;
   autonomy?: FactoryAutonomyAudit;
   autonomyEvents?: FactoryAutonomyEvent[];
   implementationLease?: FactoryImplementationLease;
   execution?: FactoryRunExecution;
+  /** The repair request this attempt worked on, if it was a repair round. */
+  repair?: FactoryRepairRequest;
 };
 
 export type FactoryRun = {
@@ -206,8 +237,10 @@ export type FactoryRun = {
   execution?: FactoryRunExecution;
   /** At most one entry per effect kind and run attempt. */
   effects?: FactoryRunEffect[];
-  /** Earlier failed attempts, oldest first. The current attempt is `length + 1`. */
+  /** Earlier failed attempts and repair rounds, oldest first. The current attempt is `length + 1`. */
   previousAttempts?: FactoryRunAttempt[];
+  /** Set while the current attempt is a repair round (ADR 0024). */
+  repair?: FactoryRepairRequest;
   /** Durable event history, persisted atomically with each run transition. */
   events?: FactoryRunEvent[];
 };

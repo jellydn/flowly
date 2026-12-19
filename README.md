@@ -156,7 +156,7 @@ Approval is simple on purpose. [ADR 0010](./docs/adr/0010-vps-pilot-and-provider
 - **A red review can still open a draft.** When the policy allows publication, a review with findings still publishes a draft PR. The PR body lists the findings and says "Ready for human review: no".
 - **Flowly never approves, merges, or deploys.** Human GitHub review stays the final step.
 
-Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding.
+Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding. It also prints the run's stored autonomy explanation: which demotions apply, and which events no longer demote and why. A run saved without one shows `Autonomy explanation: not recorded.` ([ADR 0022](./docs/adr/0022-runs-explain-autonomy-audit.md)).
 
 Use `npm run factory -- metrics` to report the five "Flowly builds Flowly" measures (task success rate, cost per accepted PR, human interventions per task, time from issue to PR, and post-merge defect rate) against their targets. Add `--json` for the raw report and `--as-of <date>` to fix the report time. It reads PR, review, and `factory-defect` issue state, so it needs `GITHUB_TOKEN` in every store mode. An unknown cost or time shows as unknown, never as zero. Record a human action that no event records, such as a manual repair, with `npm run factory -- intervention <run-id> <clarification|manual-repair|retry|policy-exception> [note]`. See [ADR 0025](./docs/adr/0025-factory-outcome-metrics.md).
 
@@ -172,6 +172,12 @@ In GitHub Actions the run state lives in a hidden comment on the source issue, a
 ### Retry a failed run
 
 When a check fails, the factory comments on the issue with the command, its exit code, and the run id. A new `factory` label alone does not start the run again. To try again, run `npm run factory -- runs retry <run-id>` against the same store as the worker, then add the `factory` label again. The next attempt keeps the plan, starts from a fresh clone of the base, and pushes to its own `…-attempt-N` branch. The run keeps the failed attempt, so `runs explain`, cost counts, and autonomy history still see it ([ADR 0021](./docs/adr/0021-factory-run-retry.md)).
+
+### Repair rounds
+
+Add a `repair` block to the autonomy policy to let a run fix itself. With `"repair": { "maxRounds": 2 }`, a failed check or a review that requests changes sends the findings and the failed-check output back to the implementer, and the run tries again as a new attempt on its own `…-attempt-N` branch. After the last round, the run stops as `failed` with the reason and publishes no draft PR. An optional `maxSpendUsd` also stops the loop; the run stops when a round's cost is unknown, and no built-in implementer reports its cost yet. `npm run factory -- runs timeline <id>` shows each round as `repair.started` and `repair.completed` ([ADR 0024](./docs/adr/0024-factory-repair-loop.md)).
+
+When the factory asks for more input, edit the issue to answer, then add the `factory` label again. The same run continues, and the event log counts the answer as one human intervention.
 
 ## Verify in a bubblewrap sandbox (opt-in)
 

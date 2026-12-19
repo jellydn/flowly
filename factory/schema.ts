@@ -43,6 +43,12 @@ const implementationPlanSchema = v.object({
   risks: v.optional(v.array(v.string())),
 });
 
+const failedCheckSchema = v.object({
+  command: v.string(),
+  exitCode: v.pipe(v.number(), v.integer()),
+  output: v.string(),
+});
+
 const implementationResultSchema = v.object({
   workspaceId: v.pipe(v.string(), v.minLength(1)),
   commitSha: v.pipe(v.string(), v.minLength(1)),
@@ -53,6 +59,17 @@ const implementationResultSchema = v.object({
       exitCode: v.pipe(v.number(), v.integer()),
     }),
   ),
+  costUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
+  failedCheck: v.optional(failedCheckSchema),
+});
+
+// The round counter bounds the repair loop, so a store must never drop it (ADR 0024).
+const repairRequestSchema = v.object({
+  round: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  reason: v.picklist(['review', 'verification'] as const),
+  findings: v.array(v.string()),
+  failedChecks: v.array(failedCheckSchema),
+  spentUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
 });
 
 const reviewVerdictSchema = v.object({
@@ -193,13 +210,16 @@ export const factoryRunSchema = v.object({
         failure: v.optional(v.string()),
         branch: v.optional(v.pipe(v.string(), v.minLength(1))),
         implementation: v.optional(implementationResultSchema),
+        review: v.optional(reviewVerdictSchema),
         autonomy: v.optional(autonomyAuditSchema),
         autonomyEvents: v.optional(v.array(v.picklist(FACTORY_AUTONOMY_EVENTS))),
         implementationLease: v.optional(implementationLeaseSchema),
         execution: v.optional(executionSchema),
+        repair: v.optional(repairRequestSchema),
       }),
     ),
   ),
+  repair: v.optional(repairRequestSchema),
   events: v.optional(v.array(factoryRunEventSchema)),
 });
 

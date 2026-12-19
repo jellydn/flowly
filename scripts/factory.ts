@@ -2,10 +2,10 @@
 import path from 'node:path';
 import process from 'node:process';
 import {
+  compareEvents,
   explainFactoryRun,
   projectFactoryRun,
   StoredFactoryEventLog,
-  type FactoryRunEvent,
 } from '../factory/events.ts';
 import {
   computeFactoryMetrics,
@@ -34,7 +34,7 @@ async function main(): Promise<void> {
     throw new Error(USAGE);
   }
   if (subcommand === 'list') {
-    const events = await loadEvents();
+    const events = eventsOf(await loadRuns());
     const runIds = [...new Set(events.map((event) => event.runId))];
     const projections = [];
     for (const id of runIds) {
@@ -74,7 +74,8 @@ async function main(): Promise<void> {
     );
     return;
   }
-  const events = await loadEvents(runId);
+  const runs = await loadRuns(runId);
+  const events = eventsOf(runs);
   if (events.length === 0) throw new Error(`Factory run ${runId} has no recorded events.`);
   if (subcommand === 'show') {
     console.log(JSON.stringify(projectFactoryRun(events), null, 2));
@@ -100,29 +101,29 @@ async function main(): Promise<void> {
   }
   if (subcommand === 'explain') {
     console.log(explainFactoryRun(events));
+    // The stored audit, not the event log, holds why each demotion applies or expired (ADR 0022).
+    const explanation = runs[0]?.autonomy?.explanation ?? [];
+    if (explanation.length === 0) console.log('Autonomy explanation: not recorded.');
+    else
+      console.log(['Autonomy explanation:', ...explanation.map((line) => `- ${line}`)].join('\n'));
     return;
   }
   throw new Error(USAGE);
 }
 
-async function loadEvents(id?: string): Promise<FactoryRunEvent[]> {
+async function loadRuns(id?: string): Promise<FactoryRun[]> {
   if (process.env.FACTORY_RUN_DB) {
-    const journal = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
+    const store = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
     try {
-      return await new StoredFactoryEventLog(journal, repository!).list(id);
+      return await readRuns(store, id);
     } finally {
-      journal.close();
+      store.close();
     }
   }
   if (process.env.FACTORY_RUN_STORE) {
-    return new StoredFactoryEventLog(
-      new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)),
-      repository!,
-    ).list(id);
+    return readRuns(new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)), id);
   }
-  return (await githubRuns(GitHubClient.fromEnv(process.env), id)).flatMap(
-    (run) => run.events ?? [],
-  );
+  return githubRuns(GitHubClient.fromEnv(process.env), id);
 }
 
 /**
@@ -170,6 +171,16 @@ async function githubRuns(client: GitHubClient, id?: string): Promise<FactoryRun
   return [...runs.values()];
 }
 
+async function readRuns(store: FactoryRunStore, id?: string): Promise<FactoryRun[]> {
+  if (!id) return store.listByRepository(repository!);
+  const run = await store.load(id);
+  return run ? [run] : [];
+}
+
+function eventsOf(runs: FactoryRun[]) {
+  return runs.flatMap((run) => run.events ?? []).sort(compareEvents);
+}
+
 function botLogin(): string {
   return process.env.REVIEW_BOT_LOGIN ?? 'github-actions[bot]';
 }
@@ -179,7 +190,7 @@ async function printMetrics(args: string[]): Promise<void> {
   const asOf = args.indexOf('--as-of');
   const now = asOf >= 0 ? Date.parse(args[asOf + 1] ?? '') : Date.now();
   if (Number.isNaN(now)) throw new Error('--as-of needs an ISO date, such as 2026-12-19.');
-  const events = await loadEvents();
+  const events = eventsOf(await loadRuns());
   const client = GitHubClient.fromEnv(process.env);
   const factoryPrs = new Set(factoryPullRequestNumbers(events));
   const pullRequests: FactoryPullRequestState[] = [];
@@ -222,17 +233,16 @@ async function recordIntervention([id, kind, ...note]: string[]): Promise<void> 
       `Usage: npm run factory -- intervention <run-id> <${FACTORY_INTERVENTION_KINDS.join('|')}> [note]`,
     );
   }
-  const events = await loadEvents(id);
-  const issueNumber = events.map((event) => event.metadata.issueNumber).find(Number.isInteger);
-  if (events.length === 0 || typeof issueNumber !== 'number') {
-    throw new Error(`Factory run ${id} has no recorded events.`);
-  }
+  const [run] = await loadRuns(id);
+  if (!run) throw new Error(`Factory run ${id} does not exist.`);
+  const events = run.events ?? [];
+  const issueNumber = run.task.issueNumber;
   const event = {
     runId: id,
     stage: 'run' as const,
     type: 'operator.intervened' as const,
     timestamp: Date.now(),
-    attempt: Math.max(...events.map((item) => item.attempt)),
+    attempt: Math.max(1, ...events.map((item) => item.attempt)),
     summary: `Operator ${kind}${note.length > 0 ? `: ${note.join(' ')}` : '.'}`,
     metadata: { repository, issueNumber, kind },
   };
