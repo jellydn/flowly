@@ -51,10 +51,10 @@ A factory draft PR has passed these gates, in this order:
 
 "Verified" does **not** mean:
 
-- **GitHub CI passed.** Flowly does not wait for CI. GitHub does not start
-  `pull_request` workflows for PRs that the Actions `GITHUB_TOKEN` creates, so CI
-  normally starts only after a human pushes to the branch or closes and reopens
-  the PR. This is GitHub's documented rule; no factory PR has tested it yet.
+- **GitHub CI passed.** Flowly does not wait for CI. On GitHub.com, a PR that
+  the Actions `GITHUB_TOKEN` opens gets `pull_request` runs that **wait for
+  approval**: a person with write access selects **Approve workflows to run** in
+  the merge box. This is GitHub's documented rule; no factory PR has tested it yet.
 - **The reviewer approved.** If review finds problems and your autonomy policy
   still allows publication, the draft opens with "Ready for human review: no".
 - **A human accepted it.** Flowly never approves, merges, marks ready, or deploys.
@@ -77,7 +77,8 @@ To see a run's full record, use `npm run factory -- runs show <id>`, `timeline
 ## After the draft PR (every flow)
 
 1. Read the draft PR body: criteria, checks, and unresolved findings.
-2. Start CI on the branch (push a commit, or close and reopen the PR).
+2. Start CI: select **Approve workflows to run** in the merge box. Pushing a
+   commit yourself also starts it.
 3. Click **Ready for review**. The event router then runs the Flowly PR reviewer.
    It skips draft PRs, so it does not run before this step.
 4. Fix problems yourself on the `factory/*` branch. **Flowly does not act on PR

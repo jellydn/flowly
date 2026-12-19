@@ -23,7 +23,8 @@ A source audit for the flows also found limits that each flow must state:
 
 - The checked-in workflow sets no autonomy policy, so runs stop after the plan.
 - A run that ends in `needs-input` or `failed` is final for its issue.
-- Checks run offline in a fresh clone with no installed dependencies.
+- Checks run offline on a copy of the committed files, with no installed
+  dependencies.
 - Offline checks need Linux; the smolvm path on macOS stops before push.
 - The base branch is fixed to `main`, and no workflow exists for other repositories.
 - No issue in jellydn/flowly has run the factory end to end.

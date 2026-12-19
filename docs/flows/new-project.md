@@ -19,7 +19,7 @@ own workflow or machine.
 | 1   | Run the key-free demos (optional)                           | Shows planning, controls, and retrieval on a fixture. No GitHub, no model key. | Yes: `npm run demo:factory`                       |
 | 2   | Ask Flowly about the repository                             | The read-only assistant reads the checkout and answers with file citations.    | Yes, locally (see below)                          |
 | 3   | Add guidance files                                          | The planner can read them with its tools; the PR reviewer always reads them.   | Yes                                               |
-| 4   | Make checks run offline in a fresh clone                    | Runs the plan's check commands with no network and no installed dependencies.  | **Only for checks that need no install step**     |
+| 4   | Make checks run offline on a fresh copy                     | Runs the plan's check commands with no network and no installed dependencies.  | **Only for checks that need no install step**     |
 | 5   | Add a factory workflow to the repository                    | Routes `issues.labeled.factory` to a `factory` job.                            | **Gap for other repositories: no ready workflow** |
 | 6   | Add the secret, model variable, `factory` label, and policy | Uses them on each run.                                                         | Yes                                               |
 | 7   | Write a first small issue and label it                      | Runs the [GitHub issues flow](./github-issues.md).                             | Yes, after steps 4 to 6                           |
@@ -54,8 +54,9 @@ from what it finds in the repository.
 
 ### Make checks run offline
 
-The factory clones the repository without untracked files, so `node_modules`
-and other installed dependencies are absent. Checks run in a Linux network
+The factory clones the repository, then runs checks on a copy of the committed
+files only. Untracked files such as `node_modules` and other installed
+dependencies are absent. Checks run in a Linux network
 namespace with no network. Commands that download anything fail.
 
 Checks that work: a test runner built into the language (`node --test` with no
