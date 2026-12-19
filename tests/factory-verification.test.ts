@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
@@ -238,15 +239,18 @@ describe('SandboxFactoryVerifier', () => {
     const workspace = await temporaryWorkspace();
     const verifier = new SandboxFactoryVerifier({ limits: { timeoutMs: 1_000 } });
 
-    const [result] = await verifier.run(['sleep 3171 & sleep 3171 & wait'], workspace);
+    const marker = uniqueSleep();
+
+    const [result] = await verifier.run([`${marker} & ${marker} & wait`], workspace);
 
     assert.equal(result.timedOut, true);
-    await waitForNoProcess('sleep 3171');
+    await waitForNoProcess(marker);
   });
 
   test('cancelling the orchestrator removes every child process', sandboxTest, async () => {
     const workspace = await temporaryWorkspace();
     const module = new URL('../factory/sandbox-verifier.ts', import.meta.url).href;
+    const marker = uniqueSleep();
     const orchestrator = spawn(
       process.execPath,
       [
@@ -255,15 +259,15 @@ describe('SandboxFactoryVerifier', () => {
         '--input-type=module',
         '-e',
         `const { SandboxFactoryVerifier } = await import(${JSON.stringify(module)});
-await new SandboxFactoryVerifier().run(['sleep 3172 & sleep 3172 & wait'], ${JSON.stringify(workspace)});`,
+await new SandboxFactoryVerifier().run([${JSON.stringify(`${marker} & ${marker} & wait`)}], ${JSON.stringify(workspace)});`,
       ],
       { stdio: 'ignore' },
     );
-    await waitFor(() => processesMatching('sleep 3172') >= 2);
+    await waitFor(() => processesMatching(marker) >= 2);
 
     orchestrator.kill('SIGKILL');
 
-    await waitForNoProcess('sleep 3172');
+    await waitForNoProcess(marker);
   });
 
   test('enforces process, file size, and output limits', sandboxTest, async () => {
@@ -380,6 +384,11 @@ await new SandboxFactoryVerifier().run(['sleep 3172 & sleep 3172 & wait'], ${JSO
     }
   });
 });
+
+/** A sleep command that no other test run on the machine shares, so process counts stay exact. */
+function uniqueSleep(): string {
+  return `sleep ${100_000 + randomInt(900_000)}`;
+}
 
 function processesMatching(token: string): number {
   let count = 0;
