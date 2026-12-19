@@ -179,7 +179,7 @@ export async function advanceFactoryRun(
 }
 
 /** A short issue comment that names the failed check and how to retry (ADR 0021). */
-export function verificationFailureComment(run: FactoryRun, runUrl?: string): string {
+function verificationFailureComment(run: FactoryRun, runUrl?: string): string {
   const failedCheck = run.implementation?.commands.find((command) => command.exitCode !== 0);
   // Plan-written commands go in a code span, so they cannot add Markdown or mentions.
   const check = failedCheck
