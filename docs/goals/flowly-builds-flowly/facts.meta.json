@@ -127,6 +127,13 @@
       "comment": "",
       "recommendedAutomatedVerification": true,
       "automatedVerification": true
+    },
+    {
+      "id": "fact-19",
+      "text": "An operator retry starts a new attempt for a failed run on the same issue, keeps the earlier attempt in the counts, and the issue comment names the failed check (#229).",
+      "comment": "",
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
     }
   ]
 }

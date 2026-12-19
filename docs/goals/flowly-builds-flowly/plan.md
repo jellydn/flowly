@@ -27,18 +27,26 @@ first end-to-end run.
 
 ## Waves
 
-| Wave  | Issues                       | Delivers                                                                                    | Starts when                               | Facts                |
-| ----- | ---------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------- |
-| 0     | #216–#218 (PR #219)          | Race fixes for the file stores; GitHub store keeps one writer per issue                     | Done                                      | F8 (partial)         |
-| 0     | `factory` label, #223        | `factory` label created; #223 bounds demotions to the last 10 runs                          | Now                                       | F17                  |
-| 1     | #177, #178, #179, #180, #188 | Isolated verification, trusted Git, run/effect journal, operator approval, project identity | Running now                               | F3, F6, F7, F8, F16  |
-| 2     | #181                         | Mandatory checks bound to the exact candidate                                               | #177 merged                               | F6                   |
-| 2     | #193                         | Risk-adaptive review and bounded repair; smolvm path can publish a draft                    | Wave 1 safety PRs merged                  | F1, F4, F5, F10, F18 |
-| 3     | #182                         | Candidate evidence survives worker loss                                                     | #178, #179, #181 merged                   | F2, F8               |
-| 3     | #203                         | Acceptance-criterion evidence in the PR body                                                | #181 merged                               | F9                   |
-| 4     | #183                         | Outcome accounting, metrics command, held-out pilot                                         | Accounting: now. Pilot: #177–#182 merged  | F11–F14              |
-| 4     | #184                         | Optional ChatGPT subscription route check                                                   | #177, #178 merged; owner authorizes trial | none                 |
-| Later | #186, #189, #190, #191       | VPS resources, local worktrees, VPS intake, connected runners                               | Done condition met                        | none                 |
+| Wave  | Issues                       | Delivers                                                                                                         | Starts when                               | Facts                |
+| ----- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------- |
+| 0     | #216–#218 (PR #219)          | Race fixes for the file stores; GitHub store keeps one writer per issue                                          | Done                                      | F8 (partial)         |
+| 0     | `factory` label, #223        | `factory` label created; #223 bounds demotions to the last 10 runs                                               | Now                                       | F17                  |
+| 1     | #177, #178, #179, #180, #188 | Isolated verification, trusted Git, run/effect journal, operator approval, project identity                      | Running now                               | F3, F6, F7, F8, F16  |
+| 2     | #181                         | Mandatory checks bound to the exact candidate                                                                    | #177 merged                               | F6                   |
+| 2     | #193                         | Risk-adaptive review and bounded repair; smolvm path can publish a draft                                         | Wave 1 safety PRs merged                  | F1, F4, F5, F10, F18 |
+| 2     | #229                         | Operator retry of a failed run on the same issue; the issue names the failed check                               | #179 merged                               | F19                  |
+| 3     | #182                         | Candidate evidence survives worker loss                                                                          | #178, #179, #181 merged                   | F2, F8               |
+| 3     | #203                         | Acceptance-criterion evidence in the PR body                                                                     | #181 merged                               | F9                   |
+| 4     | #183                         | Outcome accounting, metrics command, held-out pilot                                                              | Accounting: now. Pilot: #177–#182 merged  | F11–F14              |
+| 4     | #184                         | Optional ChatGPT subscription route check                                                                        | #177, #178 merged; owner authorizes trial | none                 |
+| Later | #186, #189, #190, #191       | VPS resources, local worktrees, VPS intake, connected runners                                                    | Done condition met                        | none                 |
+| Later | #227, #228, #230, #231, #232 | Workflow for other repos, configurable base branch, Sentry intake, campaign entry point, post-deploy error check | Done condition met                        | none                 |
+
+#229 is on the core loop path: the #183 pilot runs 3 attempts per issue, and a
+failed run is final for its issue today. It touches the run store, so it waits
+for #179. The other usage-flow gaps (#227, #228, #230–#232) take Flowly to other
+repositories and error sources, which the milestone does not need; Flowly's base
+branch is `main`.
 
 #188 is not on the core loop path, but it already runs and does not block
 other work.
