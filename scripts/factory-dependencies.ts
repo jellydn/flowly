@@ -50,6 +50,8 @@ export async function createFactoryDependencies(
     client: GitHubClient;
     /** The owner/repo the caller already checked; it names the workspace root and lifecycle records. */
     repository: string;
+    /** Branch to clone, diff against, and target with the draft PR (ADR 0031). */
+    baseBranch: string;
     workspaceEvents?: FactoryWorkspaceManagerOptions['events'];
     /** Records classifier, planner, and reviewer model usage in the run (ADR 0026). */
     usageSink?: FactoryUsageSink;
@@ -63,6 +65,7 @@ export async function createFactoryDependencies(
     env.FACTORY_MODEL ??
     env.REPO_ASSISTANT_MODEL ??
     'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free';
+  const baseRef = `origin/${options.baseBranch}`;
   const modelCall = createFactoryModelCall(model, env);
   const { usageSink } = options;
   const stageCall = (stage: 'classifier' | 'planner' | 'reviewer') =>
@@ -97,9 +100,10 @@ export async function createFactoryDependencies(
         id: current.implementation.workspaceId,
         path: path.join(workspaceRoot, current.implementation.workspaceId),
         branch: current.branch,
-        baseRef: 'origin/main',
+        baseRef: current.implementation.baseRef ?? baseRef,
       });
     },
+    baseRef,
     judgmentsFrom: review.judgmentsFrom,
     checkPolicy: readPinnedCheckPolicy,
     autonomyPolicy: env.FACTORY_AUTONOMY_POLICY
@@ -125,7 +129,9 @@ export async function createFactoryDependencies(
     implementer: createAgentFactoryImplementer(model),
     verifier: createNativeFactoryVerifier(env),
     learning: createRepositoryLearningFromEnv(env, options.client, repositoryPath),
-    publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(options.client)),
+    publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(options.client), {
+      baseBranch: options.baseBranch,
+    }),
   });
 
   return { model, git, stages, localExecutor };

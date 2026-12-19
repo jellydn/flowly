@@ -13,6 +13,9 @@
  *   GITHUB_EVENT_PATH  – path to the event payload JSON
  * Optional:
  *   REPOSITORY_PATH    – checkout root (defaults to cwd)
+ *   FACTORY_BASE_BRANCH – base branch for clone, diff, and draft PR (defaults to the payload's
+ *                        repository.default_branch, else main; ADR 0031). REPOSITORY_PATH
+ *                        must have it as a local branch, because the clone copies local branches.
  *   FACTORY_WORKSPACE_ROOT – isolated clone root (defaults to <cwd>/.factory-workspaces)
  *   FACTORY_WORKSPACE_STORE – optional JSON directory for workspace lifecycle records
  *   FACTORY_RUN_STORE      – local JSON directory (dev only; Actions uses an issue comment)
@@ -39,7 +42,11 @@
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { runFlueImplementer } from '../factory/agent-implementer.ts';
-import { dispatchFactoryLabeledIssue, factoryTaskFromIssuesEvent } from '../factory/dispatch.ts';
+import {
+  dispatchFactoryLabeledIssue,
+  factoryTaskFromIssuesEvent,
+  resolveFactoryBaseBranch,
+} from '../factory/dispatch.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
 import { meterImplementer, meterVerifier, recordUsageInRun } from '../factory/usage.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
@@ -102,12 +109,14 @@ async function main(): Promise<void> {
 
   const client = GitHubClient.fromEnv(process.env);
   const task = factoryTaskFromIssuesEvent(eventName, payload);
+  const baseBranch = resolveFactoryBaseBranch(process.env, payload);
   const store = createFactoryRunStore(client, task.issueNumber, !smolvmConfig);
   const events = new StoredFactoryEventLog(store, task.repository);
   const sink = recordUsageInRun(store, events, task);
   const factory = await createFactoryDependencies(process.env, {
     client,
     repository: process.env.GITHUB_REPOSITORY!,
+    baseBranch,
     workspaceEvents: workspaceEventsToLog(events),
     usageSink: sink,
   });

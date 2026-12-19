@@ -13,14 +13,14 @@ yet; the steps below come from the source code and its tests.
 
 ## Steps
 
-| #   | You do                                                                     | Flowly does                                                                                                                                                      |
-| --- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Open one GitHub issue for the migration. Write a manifest (below).         | Nothing.                                                                                                                                                         |
-| 2   | `npm run campaign -- create manifest.json`                                 | Lists the files in scope, orders them by `orderingDependencies`, cuts batches of at most `maxFilesPerBatch` files, and stores the plan with its SHA-256 digest.  |
-| 3   | Read the printed batches. Run the `approve` command that `create` printed. | Approves only that digest. A changed plan, a wrong digest, or no `--by` name fails. Batches move from `planned` to `ready`.                                      |
-| 4   | `npm run campaign -- run <id>` with the variables below.                   | Runs each ready batch in order through the factory: plan, implement in a clone of `origin/main`, offline checks, independent review, and one draft PR per batch. |
-| 5   | `npm run campaign -- inspect <id>`                                         | Prints the campaign and each batch: state, files, run id, PR number, and failure evidence. It changes nothing.                                                   |
-| 6   | Review and merge each draft PR yourself.                                   | Nothing. Flowly never approves, merges, or deploys.                                                                                                              |
+| #   | You do                                                                     | Flowly does                                                                                                                                                        |
+| --- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Open one GitHub issue for the migration. Write a manifest (below).         | Nothing.                                                                                                                                                           |
+| 2   | `npm run campaign -- create manifest.json`                                 | Lists the files in scope, orders them by `orderingDependencies`, cuts batches of at most `maxFilesPerBatch` files, and stores the plan with its SHA-256 digest.    |
+| 3   | Read the printed batches. Run the `approve` command that `create` printed. | Approves only that digest. A changed plan, a wrong digest, or no `--by` name fails. Batches move from `planned` to `ready`.                                        |
+| 4   | `npm run campaign -- run <id>` with the variables below.                   | Runs each ready batch in order through the factory: plan, implement in a clone of the base branch, offline checks, independent review, and one draft PR per batch. |
+| 5   | `npm run campaign -- inspect <id>`                                         | Prints the campaign and each batch: state, files, run id, PR number, and failure evidence. It changes nothing.                                                     |
+| 6   | Review and merge each draft PR yourself.                                   | Nothing. Flowly never approves, merges, or deploys.                                                                                                                |
 
 `run` refuses a campaign that is not approved before it starts any model or Git
 work. It is safe to run again: finished batches are not repeated, and a batch
@@ -55,9 +55,10 @@ that stopped continues from its stored run.
 | Variable                  | Used by         | Value                                                                                           |
 | ------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
 | `FACTORY_CAMPAIGN_STORE`  | all             | Campaign JSON directory. Default `./.flowly-campaigns` (ignored by Git).                        |
-| `REPOSITORY_PATH`         | `create`, `run` | Checkout of the target repository at `origin/main`. Default: the current directory.             |
+| `REPOSITORY_PATH`         | `create`, `run` | Checkout of the target repository at the base branch. Default: the current directory.           |
 | `GITHUB_TOKEN`            | `run`           | Token that can push `factory/*` branches and open PRs in the target repository.                 |
 | `GITHUB_REPOSITORY`       | `run`           | Must equal the manifest's `repository`, or `run` stops.                                         |
+| `FACTORY_BASE_BRANCH`     | `run`           | Base branch to clone and target with draft PRs (ADR 0031). Default `main`.                      |
 | `FACTORY_AUTONOMY_POLICY` | `run`           | Policy that allows `publish-draft-pr`. Without it every batch stops after its plan (see below). |
 | Model variables           | `run`           | `FACTORY_MODEL` and its provider key, as for `npm run run-factory`.                             |
 
@@ -95,7 +96,7 @@ npm run campaign -- run typescript-api-migration
   not see them; use `campaign inspect`. Batch runs record no model usage or cost
   events, so `npm run factory -- metrics` does not count them.
 - **The inventory comes from the working tree** of `REPOSITORY_PATH`, while
-  batches run on a fresh clone of `origin/main`. Keep the checkout clean and
+  batches run on a fresh clone of the base branch. Keep the checkout clean and
   current. The listing skips symlinks, dependency and build folders, and files
   over 1 MB.
 - **No workflow, no smolvm.** There is no GitHub Actions trigger, and the smolvm

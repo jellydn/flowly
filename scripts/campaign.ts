@@ -19,6 +19,7 @@ import process from 'node:process';
 import { runCampaignCommand } from '../factory/campaign-command.ts';
 import { createFactoryMigrationBatchExecutor } from '../factory/campaign-run.ts';
 import { FileMigrationCampaignStore } from '../factory/campaign-store.ts';
+import { resolveFactoryBaseBranch } from '../factory/dispatch.ts';
 import { parseFactoryExecutor } from '../factory/execution.ts';
 import { GitHubClient } from '../github/client.ts';
 import { createFactoryDependencies } from './factory-dependencies.ts';
@@ -45,6 +46,8 @@ async function main(): Promise<void> {
       const factory = await createFactoryDependencies(process.env, {
         client: GitHubClient.fromEnv(process.env),
         repository: campaign.manifest.repository,
+        // No issue payload here, so the base is FACTORY_BASE_BRANCH or main.
+        baseBranch: resolveFactoryBaseBranch(process.env, undefined),
       });
       return createFactoryMigrationBatchExecutor(store, {
         ...factory.stages,

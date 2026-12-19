@@ -93,6 +93,8 @@ export type FactoryGitWorkspace = {
   path: string;
   branch: string;
   baseRef: string;
+  /** The commit `baseRef` resolved to when the workspace was hydrated, when known. */
+  baseSha?: string;
 };
 
 export type FactoryCommit = {
