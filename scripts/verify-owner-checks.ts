@@ -14,16 +14,14 @@
  * Usage: tsx scripts/verify-owner-checks.ts <clone>
  */
 
-import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
 import { runTrustedGit } from '../factory/git.ts';
-import { createSandboxFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
+import { createNativeFactoryVerifier } from '../factory/sandbox-verifier.ts';
 import {
   buildCheckEvidence,
   checkEvidenceBlocker,
   readPinnedCheckPolicy,
 } from '../factory/trusted-checks.ts';
 import type { FactoryRun } from '../factory/types.ts';
-import { FactoryVerificationRunner } from '../factory/verification.ts';
 
 const clone = process.argv[2];
 if (!clone) throw new Error('Usage: tsx scripts/verify-owner-checks.ts <clone>');
@@ -38,11 +36,7 @@ const policy = await readPinnedCheckPolicy({
 if (!policy.mandatory.length)
   throw new Error(`The policy at ${policy.baseSha} has no mandatory checks.`);
 
-const verifier = verifyInCandidateCopy(
-  parseFactoryVerifier(process.env) === 'sandbox'
-    ? createSandboxFactoryVerifier(process.env)
-    : new FactoryVerificationRunner(),
-);
+const verifier = createNativeFactoryVerifier(process.env);
 const results = await verifier.run(policy.mandatory, clone);
 for (const result of results) {
   console.log(

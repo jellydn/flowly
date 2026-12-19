@@ -38,8 +38,8 @@ Actions ran a real repository through it.
 3. **Proof without a provider.** A CI job, `owner-checks`, runs the sandbox
    verifier tests, then `scripts/verify-owner-checks.ts` on a disposable
    clone. The script reads the policy from the clone's HEAD with trusted
-   Git, runs the mandatory commands through the same verifier selection and
-   candidate copy as `scripts/run-factory.ts`, and exits with
+   Git, runs the mandatory commands through `createNativeFactoryVerifier`,
+   which `scripts/run-factory.ts` also uses, and exits with
    `checkEvidenceBlocker`, the rule that gates the factory push and draft PR.
    The job has read-only contents, no secrets, and no model call. Only the
    preparation step has the network.
