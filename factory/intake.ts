@@ -33,6 +33,11 @@ export async function intakeFactoryIssue(
   },
 ): Promise<FactoryIntakeResult> {
   const started = await dependencies.orchestrator.start(task);
+  // A person answers a `needs-input` run by editing the issue and adding the label again (F18).
+  const answered =
+    started.run.state === 'needs-input' &&
+    (started.run.task.title !== task.title || started.run.task.body !== task.body);
+  if (answered) started.run = await dependencies.orchestrator.answer(started.run.id, task);
   if (started.run.state !== 'queued') return started;
 
   const audited = await dependencies.orchestrator.recordCapabilityAudit(
@@ -41,7 +46,12 @@ export async function intakeFactoryIssue(
   );
   assertContextSource(stageCapabilitiesFromAudit(audited.capabilities, 'classifier'), 'issue');
 
-  if (!started.duplicate) {
+  if (answered) {
+    await dependencies.progress.publish(
+      task,
+      'Factory run resumed after an answer: classifying the issue again.',
+    );
+  } else if (!started.duplicate) {
     await dependencies.progress.publish(task, 'Factory run started: classifying the issue.');
   }
   const classification = await dependencies.classifier.classify(task);
@@ -51,7 +61,7 @@ export async function intakeFactoryIssue(
     const missing = classification.missingInformation.map((item) => `- ${item}`).join('\n');
     await dependencies.progress.publish(
       task,
-      `Factory run needs input before planning:\n${missing || '- Clarify the requested change.'}`,
+      `Factory run needs input before planning:\n${missing || '- Clarify the requested change.'}\nTo answer, edit the issue, then add the \`factory\` label again.`,
     );
     return { run, duplicate: started.duplicate };
   }

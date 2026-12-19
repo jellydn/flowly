@@ -20,6 +20,7 @@ import type { FactoryDraftPrPublisher } from './publisher.ts';
 import { factoryRunAttempt, type FactoryRun, type FactoryTask } from './types.ts';
 import type { FactoryAutonomyPolicy, FactoryManualConfirmation } from './types.ts';
 import { resolveFactoryCapabilityAudit, type FactoryCapabilityPolicy } from './capabilities.ts';
+import { repairOrStop } from './repair.ts';
 import type { FactoryRepositoryLearning } from '../memory/service.ts';
 import {
   decideFactoryAutonomyGate,
@@ -117,6 +118,20 @@ export async function advanceFactoryRun(
         : undefined,
     });
   }
+  // Each pass is one implementation round (ADR 0024). Only a new repair round
+  // loops; an autonomy gate that stops the run at `planned` ends the delivery.
+  for (;;) {
+    const round = current.repair?.round ?? 0;
+    current = await implementAndReview(current, dependencies);
+    if ((current.repair?.round ?? 0) === round) return current;
+  }
+}
+
+async function implementAndReview(
+  run: FactoryRun,
+  dependencies: FactoryPipelineDependencies,
+): Promise<FactoryRun> {
+  let current = run;
   if (
     current.state === 'planned' ||
     current.state === 'implementing' ||
@@ -140,20 +155,22 @@ export async function advanceFactoryRun(
         (learning) => learning.verificationCommandsFor(paths),
       ),
     });
-  }
-  if (current.state === 'failed') {
-    const failed = await dependencies.orchestrator.applyAutonomyEvent(
-      current.id,
-      'verification-failure',
-      dependencies.autonomyPolicy,
-      undefined,
-      'implementation',
-    );
-    await dependencies.progress.publish(
-      failed.task,
-      verificationFailureComment(failed, dependencies.runUrl),
-    );
-    return failed;
+    if (current.state === 'failed') {
+      const repair = await repairOrStop(current, 'verification-failure', dependencies);
+      if (repair.outcome === 'repair') return repair.run;
+      const failed = await dependencies.orchestrator.applyAutonomyEvent(
+        current.id,
+        'verification-failure',
+        dependencies.autonomyPolicy,
+        undefined,
+        'implementation',
+      );
+      await dependencies.progress.publish(
+        failed.task,
+        verificationFailureComment(failed, dependencies.runUrl, repair.outcome === 'stop'),
+      );
+      return failed;
+    }
   }
   if (current.state === 'reviewing') {
     current = await decideAndRecordGate(current, 'publication', dependencies);
@@ -179,7 +196,11 @@ export async function advanceFactoryRun(
 }
 
 /** A short issue comment that names the failed check and how to retry (ADR 0021). */
-export function verificationFailureComment(run: FactoryRun, runUrl?: string): string {
+export function verificationFailureComment(
+  run: FactoryRun,
+  runUrl?: string,
+  repairStopped = false,
+): string {
   const failedCheck = run.implementation?.commands.find((command) => command.exitCode !== 0);
   // Plan-written commands go in a code span, so they cannot add Markdown or mentions.
   const check = failedCheck
@@ -187,6 +208,7 @@ export function verificationFailureComment(run: FactoryRun, runUrl?: string): st
     : (run.failure ?? 'Verification failed.');
   return [
     `Factory verification failed on attempt ${factoryRunAttempt(run)}: ${check}`,
+    ...(repairStopped && run.failure ? [`${run.failure} No draft PR was published.`] : []),
     `Run \`${run.id}\`: \`npm run factory -- runs explain ${run.id}\`${runUrl ? `, log: ${runUrl}` : ''}.`,
     `To try again from a fresh clone, run \`npm run factory -- runs retry ${run.id}\`, then add the \`factory\` label again.`,
   ].join('\n');

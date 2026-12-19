@@ -25,6 +25,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0017](./0017-candidate-git-metadata-boundary.md) | Candidate Git metadata boundary                              | Accepted |
 | [0019](./0019-factory-demotion-window.md)         | Factory autonomy demotions expire after 10 runs              | Accepted |
 | [0021](./0021-factory-run-retry.md)               | Retry a failed factory run as a new attempt                  | Accepted |
+| [0024](./0024-factory-repair-loop.md)             | Bounded review-and-repair loop inside one factory run        | Accepted |
 
 ## Codebase map
 
@@ -47,7 +48,7 @@ documentation systems stay consistent.
 ## Creating a new ADR
 
 ```bash
-cp docs/adr/template.md docs/adr/0022-your-title.md
+cp docs/adr/template.md docs/adr/0025-your-title.md
 # fill in Context / Decision / Consequences, then add it to the index
 # and cross-link it from .planning/codebase/ARCHITECTURE.md
 ```

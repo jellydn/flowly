@@ -152,6 +152,12 @@ In GitHub Actions the run state lives in a hidden comment on the source issue, a
 
 When a check fails, the factory comments on the issue with the command, its exit code, and the run id. A new `factory` label alone does not start the run again. To try again, run `npm run factory -- runs retry <run-id>` against the same store as the worker, then add the `factory` label again. The next attempt keeps the plan, starts from a fresh clone of the base, and pushes to its own `…-attempt-N` branch. The run keeps the failed attempt, so `runs explain`, cost counts, and autonomy history still see it ([ADR 0021](./docs/adr/0021-factory-run-retry.md)).
 
+### Repair rounds
+
+Add a `repair` block to the autonomy policy to let a run fix itself. With `"repair": { "maxRounds": 2 }`, a failed check or a review that requests changes sends the findings and the failed-check output back to the implementer, and the run tries again as a new attempt on its own `…-attempt-N` branch. After the last round, the run stops as `failed` with the reason and publishes no draft PR. An optional `maxSpendUsd` also stops the loop; the run stops when a round's cost is unknown, and no built-in implementer reports its cost yet. `npm run factory -- runs timeline <id>` shows each round as `repair.started` and `repair.completed` ([ADR 0024](./docs/adr/0024-factory-repair-loop.md)).
+
+When the factory asks for more input, edit the issue to answer, then add the `factory` label again. The same run continues, and the event log counts the answer as one human intervention.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.
@@ -378,7 +384,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0021)
+  adr/          # architecture decision records (0001–0024)
 ```
 
 ## Development

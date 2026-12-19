@@ -103,7 +103,8 @@ VACUUM;
 ```
 
 A run can hold more than one attempt: `npm run factory -- runs retry <run-id>`
-starts the next attempt of a failed run ([ADR 0021](./adr/0021-factory-run-retry.md)).
+starts the next attempt of a failed run ([ADR 0021](./adr/0021-factory-run-retry.md)), and each
+repair round of a policy with a `repair` block is one more attempt ([ADR 0024](./adr/0024-factory-repair-loop.md)).
 Its effects carry `runAttempt`, so the push and draft PR of each attempt have
 their own journal entries. The command writes the journal only; the issue mirror
 shows the new attempt after the worker's next save.
