@@ -42,6 +42,7 @@ map, record an ADR and keep both documents in sync:
 | [0016 – Run and effect journal](../../docs/adr/0016-factory-run-effect-journal.md)             | Opt-in SQLite `FACTORY_RUN_DB` journal for one supervised worker: each save is one transaction with a unique `(run_id, version)` revision; push and draft PR are journaled as `uncertain` before the call and reconciled against the exact remote result; the issue comment is a mirror              | Accepted |
 | [0017 – Candidate Git metadata](../../docs/adr/0017-candidate-git-metadata-boundary.md)        | The local implementer and native verification use metadata-free copies of the committed tree; `readTree`/`importTree` validate the candidate; trusted Git turns off hooks, fsmonitor and helpers with an allowlisted env; only `push` gets the token                                                 | Accepted |
 | [0019 – Factory demotion window](../../docs/adr/0019-factory-demotion-window.md)               | A demotion event applies only while its run is one of the 10 most recently created runs, except `security-failure`, which demotes until the policy version changes; promotion samples still use all history; current-run events still demote at once                                                 | Accepted |
+| [0025 – Factory outcome metrics](../../docs/adr/0025-factory-outcome-metrics.md)               | `npm run factory -- metrics` computes success rate, cost per accepted PR, interventions, time to PR, and post-merge defects from run events and GitHub state in one pure function; unknown cost or time stays unknown; `operator.intervened` records human actions no other event records            | Proposed |
 
 Proposed [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this design
 with project identity, risk-based local/VPS execution and connected local runners.
@@ -273,8 +274,8 @@ See [`docs/adr/README.md`](../../docs/adr/README.md) for conventions and how to 
 **`scripts/factory.ts`:**
 
 - Location: `scripts/factory.ts`
-- Triggers: `npm run factory -- runs list|show|timeline|explain`
-- Responsibilities: read stored factory events and print run projections or explanations; never mutate a run
+- Triggers: `npm run factory -- runs list|show|timeline|explain`, `metrics`, `intervention`
+- Responsibilities: read stored factory events and print run projections or explanations; compute outcome metrics with `factory/metrics.ts`; append only `operator.intervened` events, never another run change
 
 **`scripts/flowly-eval.ts`:**
 
