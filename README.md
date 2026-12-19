@@ -162,6 +162,8 @@ Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the
 
 Use `npm run factory -- metrics` to report the five "Flowly builds Flowly" measures (task success rate, cost per accepted PR, human interventions per task, time from issue to PR, and post-merge defect rate) against their targets. Add `--json` for the raw report and `--as-of <date>` to fix the report time. It reads PR, review, and `factory-defect` issue state, so it needs `GITHUB_TOKEN` in every store mode. An unknown cost or time shows as unknown, never as zero. Record a human action that no event records, such as a manual repair, with `npm run factory -- intervention <run-id> <clarification|manual-repair|retry|policy-exception> [note]`. See [ADR 0025](./docs/adr/0025-factory-outcome-metrics.md).
 
+The draft PR body and `runs explain` show each acceptance criterion as passed, failed, or unverified, then one line such as `2 passed, 0 failed, 1 unverified. Verified completion: no.` Only trusted evidence for the exact candidate counts: a plan check that passed, a file the candidate changed, or a person's decision. The reviewer's opinion is shown but never counts. When a criterion needs a person, record the decision on the completed run with `npm run factory -- runs decide <run-id> <criterion-number> passed|failed --note <text>`. A decision cannot pass a criterion whose check failed, and a new candidate makes it stale. See [ADR 0030](./docs/adr/0030-acceptance-criterion-evidence.md).
+
 Residual risks:
 
 - The branch is on the remote before the review runs. A failed review does not remove pushed content, so keep secrets out of candidates and use branch protection.
@@ -213,6 +215,18 @@ A repository owner can name checks that every factory run must pass ([ADR 0023](
 A mandatory `npm test` needs installed dependencies, so use it with `FLOWLY_VERIFIER=sandbox` and `FLOWLY_VERIFIER_PREPARE=npm-ci`.
 
 Flowly's own policy makes `npm run check` mandatory, and the `factory` job in `event-router.yml` uses the sandbox verifier with `npm-ci` preparation ([ADR 0027](./docs/adr/0027-flowly-owner-checks-in-sandbox.md)). To run a clone's mandatory checks the same way, without a model or token, run `FLOWLY_VERIFIER=sandbox FLOWLY_VERIFIER_PREPARE=npm-ci npx tsx scripts/verify-owner-checks.ts <clone> <base-ref>`. The CI `owner-checks` job does this for every pull request.
+
+To also wait for the repository's own GitHub checks on the draft PR, add a `github` block ([ADR 0029](./docs/adr/0029-github-checks-on-draft-pr-head.md)):
+
+> **Needs a GitHub App or personal access token.** GitHub does not start workflows for a PR that the Actions `GITHUB_TOKEN` opened, so with the default token the named checks never appear and every run ends as `missing`. Add this block only when the `factory` job publishes with an App or personal access token.
+
+```json
+{ "version": 1, "mandatory": ["npm test"], "github": { "checks": ["check"], "timeoutMinutes": 10 } }
+```
+
+- After it opens the draft PR, Flowly reads the named check runs and commit statuses on the exact commit it pushed, every 30 seconds, until they pass, one fails, or `timeoutMinutes` (default 10, at most 60) ends. A rate limit or 5xx answer only skips that poll. It only reads; it never merges, approves, or marks the PR ready for review.
+- The run completes only when every named check passed. A failed, missing, or timed-out check fails the run and records which check; with a `repair` policy, the next repair round starts.
+- If someone pushes to the PR branch during the wait, the observation no longer applies and the run stops without a repair.
 
 ## Run the factory in smolvm VMs (experimental)
 

@@ -22,6 +22,9 @@ yet; the steps below come from the source code and its tests.
 | 5   | `npm run campaign -- inspect <id>`                                         | Prints the campaign and each batch: state, files, run id, PR number, and failure evidence. It changes nothing.                                                     |
 | 6   | Review and merge each draft PR yourself.                                   | Nothing. Flowly never approves, merges, or deploys.                                                                                                                |
 
+When the owner check policy names GitHub checks, each batch also waits for them
+on its draft PR head, as every factory run does ([ADR 0029](../adr/0029-github-checks-on-draft-pr-head.md)).
+
 `run` refuses a campaign that is not approved before it starts any model or Git
 work. It is safe to run again: finished batches are not repeated, and a batch
 that stopped continues from its stored run.

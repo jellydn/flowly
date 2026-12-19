@@ -2,6 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { applyFactoryAutonomyEvent, decideFactoryAutonomyGate } from './autonomy.ts';
 import type { FactoryCapabilityAudit } from './capabilities.ts';
+import { criterionEvidence } from './criterion-evidence.ts';
+import {
+  describeObservation,
+  githubChecksBlocker,
+  githubFailedCheck,
+  type GitHubCheckObservation,
+} from './github-checks.ts';
 import { appendFactoryEvents, eventsForRunTransition } from './events.ts';
 import type { FactoryRunStore } from './store.ts';
 import {
@@ -605,6 +612,48 @@ export class FactoryOrchestrator {
     return this.save({ ...run, review });
   }
 
+  /**
+   * Record an audited operator decision on one acceptance criterion
+   * (ADR 0030) on a completed run. It binds to the current candidate, so a later candidate makes
+   * it stale. A person may fail any criterion or pass one that trusted
+   * evidence leaves unverified, but cannot pass over a failed check.
+   */
+  async decideCriterion(
+    id: string,
+    input: { number: number; decision: 'passed' | 'failed'; by: string; note: string },
+  ): Promise<FactoryRun> {
+    // Only a completed run: the factory job no longer writes it, so this second writer cannot race it.
+    const run = await this.requireState(id, ['completed'], []);
+    const candidateSha = run.implementation?.commitSha;
+    if (!candidateSha) throw new Error(`Factory run ${id} has no candidate to decide on.`);
+    const criterion = criterionEvidence(run).find((item) => item.number === input.number);
+    if (!criterion) {
+      throw new Error(`Factory run ${id} has no acceptance criterion ${input.number}.`);
+    }
+    const note = input.note.trim();
+    const by = input.by.trim();
+    if (!note || !by) throw new Error('A criterion decision needs a reviewer and a note.');
+    if (input.decision === 'passed' && criterion.status === 'failed') {
+      throw new Error(
+        `Acceptance criterion ${input.number} has failed trusted evidence; a manual decision cannot pass it.`,
+      );
+    }
+    return this.save({
+      ...run,
+      criterionDecisions: [
+        ...(run.criterionDecisions ?? []),
+        {
+          criterion: criterion.description,
+          candidateSha,
+          decision: input.decision,
+          by,
+          note,
+          decidedAt: this.now(),
+        },
+      ],
+    });
+  }
+
   async recordDraftPr(id: string, prNumber: number): Promise<FactoryRun> {
     if (!Number.isInteger(prNumber) || prNumber <= 0) {
       throw new Error('Draft PR number must be a positive integer.');
@@ -620,9 +669,39 @@ export class FactoryOrchestrator {
     return this.save({ ...run, prNumber, state: 'pr-created' });
   }
 
+  /**
+   * Record the GitHub checks observed on the draft PR head (ADR 0029). A pass
+   * keeps the run at `pr-created` for `complete`. Any other outcome fails the
+   * run; a failed, missing, or timed-out check becomes repair evidence.
+   */
+  async recordGitHubChecks(id: string, observation: GitHubCheckObservation): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['pr-created'], ['completed', 'failed']);
+    if (run.state !== 'pr-created') return run;
+    const implementation = run.implementation!;
+    if (observation.prNumber !== run.prNumber || observation.headSha !== implementation.commitSha) {
+      throw new Error(
+        `Factory run ${id} cannot record GitHub checks of PR #${observation.prNumber} at ${observation.headSha}.`,
+      );
+    }
+    const failure = describeObservation(observation);
+    const repairable = failure !== undefined && observation.outcome !== 'moved';
+    return this.save({
+      ...run,
+      implementation: {
+        ...implementation,
+        githubChecks: observation,
+        ...(repairable ? { failedCheck: githubFailedCheck(observation) } : {}),
+      },
+      ...(failure === undefined ? {} : { state: 'failed', failure }),
+    });
+  }
+
+  /** Human-ready: the draft PR exists and its configured GitHub checks passed on the candidate. */
   async complete(id: string): Promise<FactoryRun> {
     const run = await this.requireState(id, ['pr-created'], ['completed']);
     if (run.state === 'completed') return run;
+    const blocker = githubChecksBlocker(run);
+    if (blocker) throw new Error(`Factory run ${id} cannot complete: ${blocker}`);
     return this.save({ ...run, state: 'completed' });
   }
 

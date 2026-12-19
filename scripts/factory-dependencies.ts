@@ -13,6 +13,7 @@ import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
 import { parseFactoryCapabilityPolicy } from '../factory/capabilities.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
+import { createGitHubFactoryChecksClient } from '../factory/github-checks.ts';
 import {
   createModelFactoryClassifier,
   createModelFactoryPlanner,
@@ -106,6 +107,7 @@ export async function createFactoryDependencies(
     baseRef,
     judgmentsFrom: review.judgmentsFrom,
     checkPolicy: readPinnedCheckPolicy,
+    githubChecks: { client: createGitHubFactoryChecksClient(options.client) },
     autonomyPolicy: env.FACTORY_AUTONOMY_POLICY
       ? parseFactoryAutonomyPolicy(
           JSON.parse(await readFile(env.FACTORY_AUTONOMY_POLICY, 'utf8')) as unknown,

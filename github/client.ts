@@ -42,6 +42,19 @@ export type GitHubPullRequest = {
   body?: string | null;
 };
 
+/** A check run on a commit, as returned by the Checks API. */
+export type GitHubCheckRun = {
+  name: string;
+  status: 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending';
+  conclusion: string | null;
+};
+
+/** A commit status (the older Statuses API), as returned by the combined status. */
+export type GitHubCommitStatus = {
+  context: string;
+  state: 'success' | 'pending' | 'failure' | 'error';
+};
+
 /** The PR fields outcome accounting reads (ADR 0025). */
 export type GitHubPullRequestSummary = {
   number: number;
@@ -249,6 +262,39 @@ export class GitHubClient {
       'GET',
       `/repos/${this.owner}/${this.repo}/pulls?${query.toString()}`,
     );
+  }
+
+  /** GET /repos/{owner}/{repo}/commits/{sha}/check-runs — the latest run of each check. */
+  async listCheckRuns(sha: string): Promise<GitHubCheckRun[]> {
+    return this.listCommitPages(
+      `commits/${encodeURIComponent(sha)}/check-runs?filter=latest`,
+      (page) =>
+        this.requestJson<{ check_runs: GitHubCheckRun[] }>('GET', page).then((r) => r.check_runs),
+    );
+  }
+
+  /** GET /repos/{owner}/{repo}/commits/{sha}/status — the latest commit status per context. */
+  async listCommitStatuses(sha: string): Promise<GitHubCommitStatus[]> {
+    return this.listCommitPages(`commits/${encodeURIComponent(sha)}/status?`, (page) =>
+      this.requestJson<{ statuses: GitHubCommitStatus[] }>('GET', page).then((r) => r.statuses),
+    );
+  }
+
+  /** Follow 100-item pages of a commit listing until a page is not full, at most 10 pages. */
+  private async listCommitPages<T>(
+    path: string,
+    read: (page: string) => Promise<T[]>,
+  ): Promise<T[]> {
+    const all: T[] = [];
+    const separator = path.endsWith('?') ? '' : '&';
+    for (let page = 1; page <= 10; page += 1) {
+      const batch = await read(
+        `/repos/${this.owner}/${this.repo}/${path}${separator}per_page=100&page=${page}`,
+      );
+      all.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return all;
   }
 
   /** GET /repos/{owner}/{repo}/pulls?state=all — newest first, at most `maxPages` pages. */
