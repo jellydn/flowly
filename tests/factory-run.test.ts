@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 import type { FactoryGitMutator, FactoryVerifier } from '../factory/implementation.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
 import { FactoryDraftPrPublisher, type FactoryPullRequestClient } from '../factory/publisher.ts';
 import { runFactoryPipeline, type FactoryPipelineDependencies } from '../factory/run.ts';
-import { MemoryFactoryRunStore } from '../factory/store.ts';
+import { FileFactoryRunStore, MemoryFactoryRunStore } from '../factory/store.ts';
 import type { FactoryTask, ImplementationPlan, TaskClassification } from '../factory/types.ts';
 import type { FactoryAutonomyPolicy } from '../factory/types.ts';
 
@@ -225,6 +228,77 @@ describe('runFactoryPipeline', () => {
     );
   });
 
+  test('a failed check comments on the issue, and a retry runs a new attempt', async () => {
+    const calls: string[] = [];
+    const dependencies = pipelineDependencies(calls);
+    dependencies.runUrl = 'https://github.com/jellydn/flowly/actions/runs/7';
+    const comments: string[] = [];
+    dependencies.progress = {
+      async publish(_task, body) {
+        comments.push(body);
+      },
+    };
+    let verifications = 0;
+    dependencies.verifier = {
+      async run(commands) {
+        verifications += 1;
+        return commands.map((command) => ({
+          command,
+          exitCode: verifications === 1 ? 2 : 0,
+          stdout: '',
+          stderr: '',
+          durationMs: 1,
+          timedOut: false,
+        }));
+      },
+    };
+
+    const failed = await runFactoryPipeline(task, dependencies);
+    assert.equal(failed.state, 'failed');
+    assert.equal(
+      comments.at(-1),
+      [
+        'Factory verification failed on attempt 1: `npm test` exited with code 2.',
+        `Run \`${failed.id}\`: \`npm run factory -- runs explain ${failed.id}\`, log: https://github.com/jellydn/flowly/actions/runs/7.`,
+        `To try again from a fresh clone, run \`npm run factory -- runs retry ${failed.id}\`, then add the \`factory\` label again.`,
+      ].join('\n'),
+    );
+    // Relabeling alone keeps the failed run.
+    assert.equal((await runFactoryPipeline(task, dependencies)).state, 'failed');
+
+    await dependencies.orchestrator.retry(failed.id);
+    const completed = await runFactoryPipeline(task, dependencies);
+    const duplicate = await runFactoryPipeline(task, dependencies);
+
+    assert.equal(completed.id, failed.id);
+    assert.equal(completed.state, 'completed');
+    assert.equal(completed.branch, 'factory/94-add-factory-pipeline-attempt-2');
+    assert.deepEqual(completed.previousAttempts?.[0]?.autonomyEvents, ['verification-failure']);
+    assert.deepEqual(completed.autonomy?.evidence, {
+      ...completed.autonomy?.evidence,
+      runsConsidered: 1,
+      verificationSamples: 1,
+      verificationSuccesses: 0,
+      events: ['verification-failure'],
+    });
+    assert.ok(completed.events?.some((event) => event.type === 'run.resumed'));
+    assert.equal(duplicate.state, 'completed');
+    // Each attempt implements and verifies in its own clone; the replay reuses the draft PR.
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('workspace:')),
+      [
+        `workspace:${failed.id}:factory/94-add-factory-pipeline`,
+        `workspace:${failed.id}:factory/94-add-factory-pipeline`,
+        `workspace:${failed.id}-a2:factory/94-add-factory-pipeline-attempt-2`,
+        `workspace:${failed.id}-a2:factory/94-add-factory-pipeline-attempt-2`,
+      ],
+    );
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('push:') || call.startsWith('create:')),
+      [`push:${COMMIT}`, 'create:factory/94-add-factory-pipeline-attempt-2'],
+    );
+  });
+
   test('applies review demotion before publication and keeps retries blocked', async () => {
     const calls: string[] = [];
     const dependencies = pipelineDependencies(calls);
@@ -289,6 +363,247 @@ describe('runFactoryPipeline', () => {
     assert.equal(retried.autonomy?.effectiveLevel, 'implement-and-verify');
     assert.deepEqual(retried.autonomyEvents, ['publication-failure']);
     assert.equal(publishAttempts, 1);
+  });
+});
+
+describe('runFactoryPipeline repair loop (ADR 0024)', () => {
+  const repairPolicy = (repair: FactoryAutonomyPolicy['repair']): FactoryAutonomyPolicy => ({
+    ...publishPolicy,
+    demotions: { 'verification-failure': 'plan-only', 'review-failure': 'implement-and-verify' },
+    repair,
+  });
+  const changesRequested = {
+    summary: 'The null case is not handled.',
+    verdict: 'REQUEST_CHANGES' as const,
+    findings: [{ title: 'Null input', explanation: 'run(null) throws.' }],
+  };
+  const approved = { summary: 'Looks right.', verdict: 'COMMENT' as const, findings: [] };
+
+  test('repairs a failed check, then a change request, and publishes the third round', async () => {
+    const calls: string[] = [];
+    const dependencies = pipelineDependencies(calls);
+    dependencies.autonomyPolicy = repairPolicy({ maxRounds: 2 });
+    const inputs: unknown[] = [];
+    dependencies.implementer = {
+      async implement(input) {
+        calls.push(`implement:${input.workspace.path}`);
+        inputs.push(input.repair);
+      },
+    };
+    let verifications = 0;
+    dependencies.verifier = {
+      async run(commands) {
+        verifications += 1;
+        return commands.map((command) => ({
+          command,
+          exitCode: verifications === 1 ? 1 : 0,
+          stdout: verifications === 1 ? 'expected 2, received 3' : '',
+          stderr: '',
+          durationMs: 1,
+          timedOut: false,
+        }));
+      },
+    };
+    const reviews = [changesRequested, approved];
+    dependencies.reviewer = {
+      async review() {
+        return reviews.shift()!;
+      },
+    };
+
+    const result = await runFactoryPipeline(task, dependencies);
+
+    assert.equal(result.state, 'completed');
+    assert.equal(result.branch, 'factory/94-add-factory-pipeline-attempt-3');
+    assert.deepEqual(inputs, [
+      undefined,
+      {
+        round: 1,
+        reason: 'verification',
+        findings: ['Verification command failed with exit code 1: npm test'],
+        failedChecks: [{ command: 'npm test', exitCode: 1, output: 'expected 2, received 3' }],
+      },
+      {
+        round: 2,
+        reason: 'review',
+        findings: ['Null input: run(null) throws.'],
+        failedChecks: [],
+      },
+    ]);
+    // Each round keeps its autonomy event; the run's own level is not demoted mid-loop.
+    assert.deepEqual(
+      result.previousAttempts?.map((attempt) => attempt.autonomyEvents),
+      [['verification-failure'], ['review-failure']],
+    );
+    assert.equal(result.autonomy?.effectiveLevel, 'publish-draft-pr');
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('push:') || call.startsWith('create:')),
+      [`push:${COMMIT}`, `push:${COMMIT}`, 'create:factory/94-add-factory-pipeline-attempt-3'],
+    );
+    const timeline = result.events!.filter((event) => event.type.startsWith('repair.'));
+    assert.deepEqual(
+      timeline.map((event) => [event.type, event.metadata.round, event.metadata.outcome]),
+      [
+        ['repair.started', 1, undefined],
+        ['repair.completed', 1, 'changes-requested'],
+        ['repair.started', 2, undefined],
+        ['repair.completed', 2, 'review-ready'],
+      ],
+    );
+  });
+
+  test('stops at the round limit and publishes nothing, also through a parsing store', async (t) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'flowly-repair-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const calls: string[] = [];
+    const comments: string[] = [];
+    const dependencies = pipelineDependencies(calls);
+    // The file store parses each run on load, so a dropped round counter would loop forever.
+    dependencies.orchestrator = new FactoryOrchestrator(new FileFactoryRunStore(directory));
+    dependencies.autonomyPolicy = repairPolicy({ maxRounds: 1 });
+    dependencies.progress = {
+      async publish(_task, body) {
+        comments.push(body);
+      },
+    };
+    let reviews = 0;
+    dependencies.reviewer = {
+      async review() {
+        reviews += 1;
+        if (reviews > 3) throw new Error('The repair loop did not stop.');
+        return changesRequested;
+      },
+    };
+
+    const stopped = await runFactoryPipeline(task, dependencies);
+    const redelivered = await runFactoryPipeline(task, dependencies);
+
+    assert.equal(stopped.state, 'failed');
+    assert.equal(
+      stopped.failure,
+      'Repair round limit reached: 1 of 1 rounds used, and the review still fails.',
+    );
+    assert.equal(redelivered.state, 'failed');
+    assert.equal(calls.filter((call) => call.startsWith('implement:')).length, 2);
+    assert.equal(
+      calls.some((call) => call.startsWith('create:')),
+      false,
+    );
+    assert.equal(stopped.prNumber, undefined);
+    assert.match(comments.at(-1)!, /^Factory run stopped without a draft PR\. Repair round limit/);
+    assert.ok(
+      stopped.events?.some(
+        (event) => event.type === 'stage.failed' && event.summary === stopped.failure,
+      ),
+    );
+  });
+
+  test('stops at the spend limit, and an unknown cost stops a limited loop', async () => {
+    const calls: string[] = [];
+    const dependencies = pipelineDependencies(calls);
+    dependencies.autonomyPolicy = repairPolicy({ maxRounds: 3, maxSpendUsd: 1 });
+    dependencies.implementer = {
+      async implement(input) {
+        calls.push('implement:');
+        input.reportUsage?.({ costUsd: 0.6 });
+      },
+    };
+    dependencies.reviewer = {
+      async review() {
+        return changesRequested;
+      },
+    };
+
+    const spent = await runFactoryPipeline(task, dependencies);
+    assert.equal(spent.failure, 'Repair spend limit reached: 1.2 of 1 USD used.');
+    assert.equal(calls.filter((call) => call === 'implement:').length, 2);
+
+    const unknownCalls: string[] = [];
+    const unknown = pipelineDependencies(unknownCalls);
+    unknown.autonomyPolicy = repairPolicy({ maxRounds: 3, maxSpendUsd: 1 });
+    unknown.reviewer = dependencies.reviewer;
+    const stopped = await runFactoryPipeline(task, unknown);
+    assert.match(stopped.failure!, /^Repair spend limit cannot be checked/);
+    assert.equal(unknownCalls.filter((call) => call.startsWith('implement:')).length, 1);
+    assert.equal(
+      [...calls, ...unknownCalls].some((call) => call.startsWith('create:')),
+      false,
+    );
+  });
+
+  test('a delivery after a lost publish result reuses the repaired round draft PR', async () => {
+    const calls: string[] = [];
+    const store = new MemoryFactoryRunStore();
+    let failConfirm = true;
+    const save = store.save.bind(store);
+    store.save = async (run, expectedVersion) => {
+      const confirmed = run.effects?.some(
+        (effect) => effect.kind === 'draft-pr' && effect.status === 'confirmed',
+      );
+      if (confirmed && failConfirm) {
+        failConfirm = false;
+        throw new Error('Run store unavailable.');
+      }
+      return save(run, expectedVersion);
+    };
+    const dependencies = pipelineDependencies(calls);
+    dependencies.orchestrator = new FactoryOrchestrator(store);
+    dependencies.autonomyPolicy = repairPolicy({ maxRounds: 1 });
+    const reviews = [changesRequested, approved];
+    dependencies.reviewer = {
+      async review() {
+        return reviews.shift()!;
+      },
+    };
+
+    await assert.rejects(() => runFactoryPipeline(task, dependencies), /Run store unavailable/);
+    const replayed = await runFactoryPipeline(task, dependencies);
+    const duplicate = await runFactoryPipeline(task, dependencies);
+
+    assert.equal(replayed.state, 'completed');
+    assert.equal(replayed.prNumber, 110);
+    assert.equal(duplicate.prNumber, 110);
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('create:')),
+      ['create:factory/94-add-factory-pipeline-attempt-2'],
+    );
+    assert.equal(calls.filter((call) => call.startsWith('implement:')).length, 2);
+  });
+
+  test('a needs-input run continues on the same run after a person edits the issue', async () => {
+    const calls: string[] = [];
+    const dependencies = pipelineDependencies(calls);
+    dependencies.classifier = {
+      async classify(current) {
+        calls.push('classify:');
+        const answered = current.body.includes('Expected:');
+        return {
+          ...classification,
+          actionable: answered,
+          missingInformation: answered ? [] : ['Describe the expected behavior.'],
+        };
+      },
+    };
+
+    const waiting = await runFactoryPipeline(task, dependencies);
+    const relabeled = await runFactoryPipeline(task, dependencies);
+    const answeredTask = { ...task, body: `${task.body}\n\nExpected: a draft PR.` };
+    const resumed = await runFactoryPipeline(answeredTask, dependencies);
+    const duplicate = await runFactoryPipeline(answeredTask, dependencies);
+
+    assert.equal(waiting.state, 'needs-input');
+    assert.equal(relabeled.state, 'needs-input');
+    assert.equal(resumed.id, waiting.id);
+    assert.equal(resumed.state, 'completed');
+    assert.equal(resumed.task.body, answeredTask.body);
+    assert.equal(duplicate.prNumber, resumed.prNumber);
+    assert.equal(calls.filter((call) => call === 'classify:').length, 2);
+    assert.equal(calls.filter((call) => call.startsWith('create:')).length, 1);
+    const interventions = resumed.events!.filter((event) => event.type === 'operator.intervened');
+    assert.deepEqual(
+      interventions.map((event) => event.metadata.kind),
+      ['clarification'],
+    );
   });
 });
 
@@ -408,6 +723,7 @@ function fakeClient(calls: string[]): FactoryPullRequestClient {
     state: 'open' | 'closed';
     head: string;
     base: string;
+    body: string;
   }> = [];
   return {
     owner: 'jellydn',
@@ -425,6 +741,7 @@ function fakeClient(calls: string[]): FactoryPullRequestClient {
         state: 'open' as const,
         head: input.head,
         base: input.base,
+        body: input.body,
       };
       existing.push(record);
       return record;

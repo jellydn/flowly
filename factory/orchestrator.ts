@@ -6,7 +6,10 @@ import { appendFactoryEvents, eventsForRunTransition } from './events.ts';
 import type { FactoryRunStore } from './store.ts';
 import {
   factoryBranch,
+  factoryRunAttempt,
+  sameFactoryEffect,
   type FactoryRun,
+  type FactoryRunAttempt,
   type FactoryTask,
   type ImplementationResult,
   type ImplementationPlan,
@@ -17,6 +20,7 @@ import {
   type FactoryAutonomyEvent,
   type FactoryAutonomyPolicy,
   type FactoryManualConfirmation,
+  type FactoryRepairRequest,
   type FactoryRunEffect,
   type FactoryRunExecution,
 } from './types.ts';
@@ -114,6 +118,113 @@ export class FactoryOrchestrator {
     run.events = appendFactoryEvents([], eventsForRunTransition(undefined, run));
     const created = await this.store.createOrGet(run);
     return { run: created.run, duplicate: !created.created };
+  }
+
+  /**
+   * Operator retry of a failed run (ADR 0021). The failed attempt moves to
+   * `previousAttempts` with its outcome and autonomy events, and the next
+   * attempt starts at `planned` with the same plan, a new branch, and a fresh
+   * clone (the lease attempt, and so the workspace id, keeps counting). Autonomy
+   * and capabilities are evaluated again. The effect journal keeps every entry.
+   */
+  async retry(id: string): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['failed'], []);
+    const attempt = factoryRunAttempt(run);
+    const previous: FactoryRunAttempt = {
+      attempt,
+      retriedAt: this.now(),
+      failure: run.failure,
+      branch: run.branch,
+      implementation: run.implementation,
+      review: run.review,
+      autonomy: run.autonomy,
+      autonomyEvents: run.autonomyEvents,
+      implementationLease: run.implementationLease,
+      execution: run.execution,
+      repair: run.repair,
+    };
+    return this.save({
+      ...run,
+      state: 'planned',
+      branch: factoryBranch(run.task.issueNumber, run.task.title, run.task.campaign, attempt + 1),
+      previousAttempts: [...(run.previousAttempts ?? []), previous],
+      failure: undefined,
+      implementation: undefined,
+      // A run stopped by the repair limit after review must be reviewed again.
+      review: undefined,
+      autonomy: undefined,
+      autonomyEvents: undefined,
+      capabilities: undefined,
+      execution: undefined,
+      // An operator retry starts a new repair budget.
+      repair: undefined,
+    });
+  }
+
+  /**
+   * Start a repair round on the same run (ADR 0024). The round that failed its
+   * check or review moves to `previousAttempts` with its outcome and `event`,
+   * so later runs count it (ADR 0019). The next attempt starts at `planned` on
+   * its own branch, under the same autonomy audit and lease rules, and the
+   * implementer gets only `request` as new evidence.
+   */
+  async repair(
+    id: string,
+    request: FactoryRepairRequest,
+    event: FactoryAutonomyEvent,
+  ): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['failed', 'reviewing'], []);
+    if (request.round !== (run.repair?.round ?? 0) + 1) {
+      throw new Error(`Factory run ${id} cannot start repair round ${request.round}.`);
+    }
+    const attempt = factoryRunAttempt(run);
+    const previous: FactoryRunAttempt = {
+      attempt,
+      retriedAt: this.now(),
+      failure: run.failure,
+      branch: run.branch,
+      implementation: run.implementation,
+      review: run.review,
+      autonomy: run.autonomy,
+      autonomyEvents: [...new Set([...(run.autonomyEvents ?? []), event])],
+      implementationLease: run.implementationLease,
+      execution: run.execution,
+      repair: run.repair,
+    };
+    return this.save({
+      ...run,
+      state: 'planned',
+      branch: factoryBranch(run.task.issueNumber, run.task.title, run.task.campaign, attempt + 1),
+      previousAttempts: [...(run.previousAttempts ?? []), previous],
+      repair: request,
+      failure: undefined,
+      implementation: undefined,
+      review: undefined,
+      autonomyEvents: undefined,
+      execution: undefined,
+    });
+  }
+
+  /** Stop the repair loop at its round or spend limit: the run fails and publishes nothing. */
+  async stopRepair(id: string, reason: string): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['failed', 'reviewing'], []);
+    if (run.state === 'failed' && run.failure === reason) return run;
+    return this.save({ ...run, state: 'failed', failure: reason });
+  }
+
+  /**
+   * Continue a `needs-input` run after a person answered by editing the issue
+   * (goal fact F18). The same run goes back to `queued` with the new issue
+   * text, so classification runs again and no second run or PR appears.
+   */
+  async answer(id: string, task: Pick<FactoryTask, 'title' | 'body'>): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['needs-input'], []);
+    return this.save({
+      ...run,
+      task: { ...run.task, title: task.title, body: task.body },
+      state: 'queued',
+      classification: undefined,
+    });
   }
 
   async history(repository: string, excludingRunId?: string): Promise<FactoryRun[]> {
@@ -271,7 +382,9 @@ export class FactoryOrchestrator {
     }
     this.assertImplementationLeaseFree(run);
     const attempt = (run.implementationLease?.attempt ?? 0) + 1;
-    if (this.maxAttempts !== undefined && attempt > this.maxAttempts) {
+    // The limit applies to each run attempt; lease attempts keep counting across retries.
+    const earlierClaims = run.previousAttempts?.at(-1)?.implementationLease?.attempt ?? 0;
+    if (this.maxAttempts !== undefined && attempt - earlierClaims > this.maxAttempts) {
       const failure = `Factory run ${run.id} reached its attempt limit (${this.maxAttempts}) in ${run.state}.`;
       await this.save({ ...run, state: 'failed', failure });
       throw new FactoryAttemptLimitError(failure);
@@ -281,7 +394,13 @@ export class FactoryOrchestrator {
         ...run,
         state,
         branch:
-          run.branch ?? factoryBranch(run.task.issueNumber, run.task.title, run.task.campaign),
+          run.branch ??
+          factoryBranch(
+            run.task.issueNumber,
+            run.task.title,
+            run.task.campaign,
+            factoryRunAttempt(run),
+          ),
         implementationLease: { holder: this.holder, attempt, startedAt: this.now() },
       });
     } catch (error) {
@@ -353,7 +472,7 @@ export class FactoryOrchestrator {
       // The same commit may be verified again after a restart, with new results.
       if (
         run.implementation &&
-        isDeepStrictEqual(withoutResults(run.implementation), withoutResults(implementation))
+        isDeepStrictEqual(committedPart(run.implementation), committedPart(implementation))
       ) {
         return this.save({ ...run, implementation });
       }
@@ -394,14 +513,20 @@ export class FactoryOrchestrator {
     return result;
   }
 
-  /** A journaled effect with a different branch or commit stops the run. */
+  /**
+   * The journal key is the effect kind and the run attempt (ADR 0021). Within
+   * one key, a journaled effect with a different branch or commit stops the run.
+   */
   private async recordEffectIntent(
     id: string,
     intent: FactoryEffectIntent,
   ): Promise<{ effect: FactoryRunEffect; replay: boolean }> {
     const run = await this.requireState(id, [EFFECT_STATE[intent.kind]], []);
     if (intent.kind === 'push') this.assertLeaseHolder(run);
-    const existing = run.effects?.find((effect) => effect.kind === intent.kind);
+    const runAttempt = factoryRunAttempt(run);
+    const existing = run.effects?.find((effect) =>
+      sameFactoryEffect(effect, { kind: intent.kind, runAttempt }),
+    );
     if (existing) {
       if (existing.branch !== intent.branch || existing.commitSha !== intent.commitSha) {
         throw new FactoryEffectConflictError(
@@ -415,6 +540,7 @@ export class FactoryOrchestrator {
       branch: intent.branch,
       ...(intent.commitSha ? { commitSha: intent.commitSha } : {}),
       attempt: run.implementationLease?.attempt ?? 1,
+      runAttempt,
       status: 'uncertain',
     };
     await this.save({ ...run, effects: [...(run.effects ?? []), effect] });
@@ -427,7 +553,8 @@ export class FactoryOrchestrator {
     result: FactoryEffectResult,
   ): Promise<FactoryRun> {
     const run = await this.get(id);
-    const effect = run.effects?.find((item) => item.kind === kind);
+    const key = { kind, runAttempt: factoryRunAttempt(run) };
+    const effect = run.effects?.find((item) => sameFactoryEffect(item, key));
     if (!effect) throw new Error(`Factory run ${id} has no ${kind} intent to confirm.`);
     if (effect.status === 'confirmed') {
       if (effect.prNumber !== result.prNumber) {
@@ -444,7 +571,7 @@ export class FactoryOrchestrator {
     };
     return this.save({
       ...run,
-      effects: run.effects!.map((item) => (item.kind === kind ? confirmed : item)),
+      effects: run.effects!.map((item) => (sameFactoryEffect(item, key) ? confirmed : item)),
     });
   }
 
@@ -556,15 +683,16 @@ export function planningLeaseExpired(run: FactoryRun, now = Date.now()): boolean
   return now - startedAt >= PLANNING_LEASE_MS;
 }
 
-function isVersionConflict(error: unknown): boolean {
-  return error instanceof Error && error.message.includes('changed concurrently');
+/** The part of an implementation result that a new verification cannot change. */
+function committedPart(implementation: ImplementationResult): Partial<ImplementationResult> {
+  return {
+    workspaceId: implementation.workspaceId,
+    commitSha: implementation.commitSha,
+    changedFiles: implementation.changedFiles,
+    costUsd: implementation.costUsd,
+  };
 }
 
-/** The implementation identity, without the verification results that a restart may replace. */
-function withoutResults({
-  commands: _commands,
-  evidence: _evidence,
-  ...identity
-}: ImplementationResult): Omit<ImplementationResult, 'commands' | 'evidence'> {
-  return identity;
+function isVersionConflict(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('changed concurrently');
 }

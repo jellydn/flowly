@@ -1,30 +1,26 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import process from 'node:process';
-import {
-  explainFactoryRun,
-  projectFactoryRun,
-  StoredFactoryEventLog,
-  type FactoryRunEvent,
-} from '../factory/events.ts';
-import { parseFactoryRunComment } from '../factory/run-state-store.ts';
+import { compareEvents, explainFactoryRun, projectFactoryRun } from '../factory/events.ts';
+import { FactoryOrchestrator } from '../factory/orchestrator.ts';
+import { createGitHubFactoryRunStore, parseFactoryRunComment } from '../factory/run-state-store.ts';
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
-import { FileFactoryRunStore } from '../factory/store.ts';
-import type { FactoryRun } from '../factory/types.ts';
+import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
+import { factoryRunAttempt, type FactoryRun } from '../factory/types.ts';
 import { GitHubClient } from '../github/client.ts';
 
+const USAGE =
+  'Usage: npm run factory -- runs list | show <run-id> | timeline <run-id> | explain <run-id> | retry <run-id>';
 const [command, subcommand, runId] = process.argv.slice(2);
 const repository = process.env.GITHUB_REPOSITORY;
 if (!repository) throw new Error('GITHUB_REPOSITORY is required (owner/repo).');
 
 async function main(): Promise<void> {
   if (command !== 'runs') {
-    throw new Error(
-      'Usage: npm run factory -- runs list | show <run-id> | timeline <run-id> | explain <run-id>',
-    );
+    throw new Error(USAGE);
   }
   if (subcommand === 'list') {
-    const events = await loadEvents();
+    const events = eventsOf(await loadRuns());
     const runIds = [...new Set(events.map((event) => event.runId))];
     const projections = [];
     for (const id of runIds) {
@@ -48,9 +44,24 @@ async function main(): Promise<void> {
     return;
   }
   if (!runId) {
-    throw new Error('A run id is required for show, timeline, and explain.');
+    throw new Error('A run id is required for show, timeline, explain, and retry.');
   }
-  const events = await loadEvents(runId);
+  if (subcommand === 'retry') {
+    const run = await retryRun(runId);
+    console.log(
+      JSON.stringify(
+        { runId: run.id, state: run.state, attempt: factoryRunAttempt(run), branch: run.branch },
+        null,
+        2,
+      ),
+    );
+    console.error(
+      `[flowly-factory] Attempt ${factoryRunAttempt(run)} is ready. Add the factory label to issue #${run.task.issueNumber} again to start it.`,
+    );
+    return;
+  }
+  const runs = await loadRuns(runId);
+  const events = eventsOf(runs);
   if (events.length === 0) throw new Error(`Factory run ${runId} has no recorded events.`);
   if (subcommand === 'show') {
     console.log(JSON.stringify(projectFactoryRun(events), null, 2));
@@ -76,37 +87,79 @@ async function main(): Promise<void> {
   }
   if (subcommand === 'explain') {
     console.log(explainFactoryRun(events));
+    // The stored audit, not the event log, holds why each demotion applies or expired (ADR 0022).
+    const explanation = runs[0]?.autonomy?.explanation ?? [];
+    if (explanation.length === 0) console.log('Autonomy explanation: not recorded.');
+    else
+      console.log(['Autonomy explanation:', ...explanation.map((line) => `- ${line}`)].join('\n'));
     return;
   }
-  throw new Error(
-    'Usage: npm run factory -- runs list | show <run-id> | timeline <run-id> | explain <run-id>',
-  );
+  throw new Error(USAGE);
 }
 
-async function loadEvents(id?: string): Promise<FactoryRunEvent[]> {
+async function loadRuns(id?: string): Promise<FactoryRun[]> {
+  if (process.env.FACTORY_RUN_DB) {
+    const store = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
+    try {
+      return await readRuns(store, id);
+    } finally {
+      store.close();
+    }
+  }
+  if (process.env.FACTORY_RUN_STORE) {
+    return readRuns(new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)), id);
+  }
+  return githubRuns(GitHubClient.fromEnv(process.env), id);
+}
+
+/**
+ * Starts the next attempt of a failed run in the same store the worker uses
+ * (ADR 0021). In GitHub mode, run it only while no factory job runs for the
+ * issue: the comment store is safe with one writer (ADR 0013).
+ */
+async function retryRun(id: string): Promise<FactoryRun> {
   if (process.env.FACTORY_RUN_DB) {
     const journal = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
     try {
-      return await new StoredFactoryEventLog(journal, repository!).list(id);
+      return await new FactoryOrchestrator(journal).retry(id);
     } finally {
       journal.close();
     }
   }
   if (process.env.FACTORY_RUN_STORE) {
-    return new StoredFactoryEventLog(
-      new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)),
-      repository!,
-    ).list(id);
+    const store = new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE));
+    return new FactoryOrchestrator(store).retry(id);
   }
-  const expectedBotLogin = process.env.REVIEW_BOT_LOGIN ?? 'github-actions[bot]';
+  const client = GitHubClient.fromEnv(process.env);
+  const [run] = await githubRuns(client, id);
+  if (!run) throw new Error(`Factory run ${id} does not exist.`);
+  const store = createGitHubFactoryRunStore(client, run.task.issueNumber, botLogin());
+  return new FactoryOrchestrator(store).retry(id);
+}
+
+async function githubRuns(client: GitHubClient, id?: string): Promise<FactoryRun[]> {
   const runs = new Map<string, FactoryRun>();
-  for (const comment of await GitHubClient.fromEnv(process.env).listRepositoryIssueComments()) {
-    if (comment.user?.login !== expectedBotLogin) continue;
+  for (const comment of await client.listRepositoryIssueComments()) {
+    if (comment.user?.login !== botLogin()) continue;
     const run = parseFactoryRunComment(comment.body);
     if (!run || run.task.repository !== repository || (id && run.id !== id)) continue;
     runs.set(run.id, run);
   }
-  return [...runs.values()].flatMap((run) => run.events ?? []);
+  return [...runs.values()];
+}
+
+async function readRuns(store: FactoryRunStore, id?: string): Promise<FactoryRun[]> {
+  if (!id) return store.listByRepository(repository!);
+  const run = await store.load(id);
+  return run ? [run] : [];
+}
+
+function eventsOf(runs: FactoryRun[]) {
+  return runs.flatMap((run) => run.events ?? []).sort(compareEvents);
+}
+
+function botLogin(): string {
+  return process.env.REVIEW_BOT_LOGIN ?? 'github-actions[bot]';
 }
 
 main().catch((error: unknown) => {

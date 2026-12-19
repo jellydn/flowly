@@ -23,7 +23,7 @@ flowly/
 ├── demo/              # Feature-oriented runnable examples
 ├── docs/              # Hand-maintained docs page + ADRs
 ├── skills/            # Flue skills (analyzing-repositories)
-├── tests/             # Node test-runner tests (62 files + helpers)
+├── tests/             # Node test-runner tests (63 files + helpers)
 ├── .planning/         # Codebase map + internal planning docs
 ├── .github/workflows/ # CI + event-router/review/factory workflow + examples
 ├── sandbox.ts         # Empty toolset replacing default FS/shell tools
@@ -115,13 +115,13 @@ flowly/
 **`docs/`:**
 
 - Purpose: Hand-maintained docs
-- Contains: `index.html`, `ops-digest.md`, `factory-run-journal.md`, `flows/` (usage flows by starting point: new project, GitHub issues, Sentry errors, local checkout), `research/` (software factory comparison, current-state audit, security analysis, target/MVP, roadmap, VPS/provider evidence, and pinned upstream evidence), `adr/` (0001–0010, README, template), `showcase/` (three-page product showcase: `showcase/index.html`, `showcase/features.html`, `showcase/how-it-works.html`, `showcase/styles.css`, `showcase/favicon.svg`), favicon package (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `site.webmanifest`)
-- Key files: `index.html`, `adr/README.md`, and the indexed ADRs `0001`–`0010`
+- Contains: `index.html`, `ops-digest.md`, `factory-run-journal.md`, `flows/` (usage flows by starting point: new project, GitHub issues, Sentry errors, local checkout), `research/` (software factory comparison, current-state audit, security analysis, target/MVP, roadmap, VPS/provider evidence, and pinned upstream evidence), `adr/` (0001–0020, README, template), `goals/` (goal packages with goal, facts, plan, and Plannotator interview and fact-review JSON), `showcase/` (three-page product showcase: `showcase/index.html`, `showcase/features.html`, `showcase/how-it-works.html`, `showcase/styles.css`, `showcase/favicon.svg`), favicon package (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `site.webmanifest`)
+- Key files: `index.html`, `adr/README.md`, and the indexed ADRs `0001`–`0020`
 
 **`tests/`:**
 
 - Purpose: All automated tests (single directory, not co-located)
-- Contains: 62 `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests)
+- Contains: 63 `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests)
 - Key files: `helpers.ts`, `event-router.test.ts`, `bench-runner.test.ts`
 
 ## Key File Locations
