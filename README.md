@@ -158,6 +158,8 @@ Approval is simple on purpose. [ADR 0010](./docs/adr/0010-vps-pilot-and-provider
 
 Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding. It also prints the run's stored autonomy explanation: which demotions apply, and which events no longer demote and why. A run saved without one shows `Autonomy explanation: not recorded.` ([ADR 0022](./docs/adr/0022-runs-explain-autonomy-audit.md)).
 
+Use `npm run factory -- metrics` to report the five "Flowly builds Flowly" measures (task success rate, cost per accepted PR, human interventions per task, time from issue to PR, and post-merge defect rate) against their targets. Add `--json` for the raw report and `--as-of <date>` to fix the report time. It reads PR, review, and `factory-defect` issue state, so it needs `GITHUB_TOKEN` in every store mode. An unknown cost or time shows as unknown, never as zero. Record a human action that no event records, such as a manual repair, with `npm run factory -- intervention <run-id> <clarification|manual-repair|retry|policy-exception> [note]`. See [ADR 0025](./docs/adr/0025-factory-outcome-metrics.md).
+
 Residual risks:
 
 - The branch is on the remote before the review runs. A failed review does not remove pushed content, so keep secrets out of candidates and use branch protection.
@@ -419,6 +421,7 @@ See [eval/README.md](./eval/README.md) for the `FACTORY-001` through `FACTORY-00
 | `npm run demo:factory`         | Inspect factory controls without side effects                     |
 | `npm run demo:end-to-end`      | Run indexing, retrieval, citation, and evaluation demo            |
 | `npm run factory -- runs list` | Inspect persisted factory runs                                    |
+| `npm run factory -- metrics`   | Report factory outcome measures against their targets             |
 | `npm run memory -- list`       | Inspect repository instincts                                      |
 | `npm run project -- list`      | List registered local projects                                    |
 | `prek run --all-files`         | Run the local oxlint and oxfmt hooks                              |
