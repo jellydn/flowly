@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import {
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -139,7 +140,10 @@ export function adoptLegacyState(
   const temporary = `${target}.${process.pid}.tmp`;
   try {
     cpSync(path.resolve(source), temporary, { recursive: true, errorOnExist: true });
-    renameSync(temporary, target);
+    // rename would silently replace a file created after the check; link fails instead.
+    // A directory rename already fails on a non-empty target.
+    if (statSync(temporary).isDirectory()) renameSync(temporary, target);
+    else linkSync(temporary, target);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
