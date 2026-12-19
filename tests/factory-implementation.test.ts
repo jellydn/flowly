@@ -4,6 +4,7 @@ import type { FactoryGitMutator } from '../factory/implementation.ts';
 import { runControlledImplementation } from '../factory/implementation.ts';
 import {
   FactoryAttemptLimitError,
+  FactoryEffectConflictError,
   FactoryLeaseHeldError,
   FactoryLeaseLostError,
   FactoryOrchestrator,
@@ -121,6 +122,69 @@ describe('runControlledImplementation', () => {
     assert.equal(result.implementationLease?.attempt, 2);
     assert.equal(calls[0], `workspace:${run.id}:${result.branch}`);
     assert.ok(calls.includes('push:abc123'));
+  });
+
+  test('a push that fails after it reached the remote is confirmed, not repeated', async () => {
+    const { orchestrator, run } = await plannedRun();
+    const calls: string[] = [];
+    let remote: string | null = null;
+    const result = await runControlledImplementation(run, {
+      orchestrator,
+      git: {
+        ...fakeGit(calls),
+        async push(_workspace, commitSha) {
+          calls.push(`push:${commitSha}`);
+          remote = commitSha;
+          throw new Error('connection reset after the ref update');
+        },
+        remoteBranchSha: async () => remote,
+      },
+      verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
+      implementer: { implement: async () => {} },
+    });
+
+    assert.equal(result.state, 'reviewing');
+    assert.equal(calls.filter((call) => call.startsWith('push:')).length, 1);
+    assert.deepEqual(
+      result.effects?.map(({ kind, status }) => ({ kind, status })),
+      [{ kind: 'push', status: 'confirmed' }],
+    );
+  });
+
+  test('a remote branch at another commit stops the run before it pushes', async () => {
+    const store = new MemoryFactoryRunStore();
+    const { orchestrator, run } = await plannedRun(store);
+    const calls: string[] = [];
+    const git = { ...fakeGit(calls), remoteBranchSha: async () => 'f'.repeat(40) };
+    await assert.rejects(
+      runControlledImplementation(run, {
+        orchestrator,
+        git: stopBeforePush(fakeGit([])),
+        verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
+        implementer: { implement: async () => {} },
+      }),
+      /stops before push/,
+    );
+    const restarted = new FactoryOrchestrator(store, {
+      now: () => Date.now() + IMPLEMENTATION_LEASE_MS,
+    });
+
+    await assert.rejects(
+      runControlledImplementation(await restarted.get(run.id), {
+        orchestrator: restarted,
+        git,
+        verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
+        implementer: { implement: async () => {} },
+      }),
+      FactoryEffectConflictError,
+    );
+    const stopped = await restarted.get(run.id);
+    assert.equal(stopped.state, 'verifying');
+    assert.equal(stopped.effects?.[0]?.status, 'uncertain');
+    assert.equal(
+      calls.some((call) => call.startsWith('push:')),
+      false,
+    );
   });
 
   test('a reclaim at the attempt limit fails the run, its workspace, and its VMs', async () => {
@@ -623,6 +687,10 @@ function fakeGit(calls: string[]): FactoryGitMutator {
     async isPristine(_workspace, commitSha) {
       calls.push(`pristine:${commitSha}`);
       return true;
+    },
+    // The remote has no factory branch until a push in the test creates it.
+    async remoteBranchSha() {
+      return null;
     },
   };
 }

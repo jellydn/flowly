@@ -212,6 +212,12 @@ export function bindGitMutator(
       assertGitRead(manifest);
       return git.isPristine(workspace, commitSha);
     },
+    remoteBranchSha: git.remoteBranchSha
+      ? async (workspace) => {
+          assertGitRead(manifest);
+          return git.remoteBranchSha!(workspace);
+        }
+      : undefined,
     complete: git.complete ? (id, fence) => git.complete!(id, fence) : undefined,
     fail: git.fail ? (id, fence) => git.fail!(id, fence) : undefined,
   };
@@ -245,6 +251,11 @@ export function bindDraftPublisher(
       assertContextSource(manifest, 'structured-implementation');
       assertContextSource(manifest, 'structured-review');
       return publisher.publish(run);
+    },
+    // `publish` looks up the same PRs first, so the lookup needs the same action.
+    find: async (run: FactoryRun) => {
+      assertGitHubAction(manifest, 'create-draft-pr');
+      return publisher.find(run);
     },
   } as FactoryDraftPrPublisher;
 }

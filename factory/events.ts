@@ -14,6 +14,8 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'gate.evaluated',
   'review.completed',
   'publication.completed',
+  'effect.intended',
+  'effect.confirmed',
   'run.suspended',
   'run.resumed',
   'run.completed',
@@ -158,6 +160,8 @@ export type FactoryRunProjection = {
     unresolvedFindings: string[];
   };
   publication?: { prNumber?: number; draft?: boolean; summary: string };
+  /** Remote effects; `uncertain` means the intent was journaled but no result was confirmed. */
+  effects: Array<{ kind: string; status: 'uncertain' | 'confirmed'; summary: string }>;
   gates: Array<{
     boundary?: string;
     allowed?: boolean;
@@ -180,6 +184,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     status: 'unknown',
     attempts: 1,
     stages: [],
+    effects: [],
     gates: [],
     usage: emptyUsage(),
   };
@@ -246,6 +251,17 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
           summary: event.summary,
         };
         break;
+      case 'effect.intended':
+      case 'effect.confirmed': {
+        const kind = String(event.metadata.kind);
+        projection.effects = projection.effects.filter((effect) => effect.kind !== kind);
+        projection.effects.push({
+          kind,
+          status: event.type === 'effect.confirmed' ? 'confirmed' : 'uncertain',
+          summary: event.summary,
+        });
+        break;
+      }
       case 'run.completed':
         projection.status = 'completed';
         projection.currentStage = 'run';
@@ -304,6 +320,9 @@ export function explainFactoryRun(events: FactoryRunEvent[]): string {
     }
   }
   if (projection.publication) lines.push(`Publication: ${projection.publication.summary}`);
+  for (const effect of projection.effects) {
+    lines.push(`Effect ${effect.kind}: ${effect.status}. ${effect.summary}`);
+  }
   if (projection.failure) lines.push(`Failure: ${projection.failure}`);
   const usage = formatUsage(projection.usage);
   if (usage) lines.push(`Usage: ${usage}`);
@@ -388,6 +407,21 @@ export function eventsForRunTransition(
         readyForHumanReview: next.review.readyForHumanReview,
         unresolvedFindings: next.review.unresolvedFindings,
       },
+    });
+  }
+  for (const effect of next.effects ?? []) {
+    const before = previous?.effects?.find((item) => item.kind === effect.kind);
+    if (before?.status === effect.status) continue;
+    const target = `${effect.branch}${effect.commitSha ? ` at ${effect.commitSha}` : ''}`;
+    events.push({
+      ...base,
+      stage: effect.kind === 'push' ? 'implementer' : 'publisher',
+      type: effect.status === 'confirmed' ? 'effect.confirmed' : 'effect.intended',
+      summary:
+        effect.status === 'confirmed'
+          ? `Confirmed ${effect.kind} to ${target}${effect.prNumber ? ` as PR #${effect.prNumber}` : ''}.`
+          : `Journaled ${effect.kind} to ${target} before the remote call.`,
+      metadata: { ...base.metadata, ...effect },
     });
   }
   const previousGates = previous?.autonomy?.gateDecisions ?? [];

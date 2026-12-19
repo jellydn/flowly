@@ -17,6 +17,7 @@ import {
   type FactoryAutonomyEvent,
   type FactoryAutonomyPolicy,
   type FactoryManualConfirmation,
+  type FactoryRunEffect,
   type FactoryRunExecution,
 } from './types.ts';
 
@@ -44,6 +45,53 @@ export class FactoryLeaseLostError extends Error {
     super(`Factory run ${id} lost its implementation lease to another process.`);
     this.name = 'FactoryLeaseLostError';
   }
+}
+
+/**
+ * The journal or the remote shows a different result for an effect than this
+ * run expects. Retrying could overwrite or duplicate it, so the run stops.
+ */
+export class FactoryEffectConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FactoryEffectConflictError';
+  }
+}
+
+export type FactoryEffectIntent = Pick<FactoryRunEffect, 'kind' | 'branch' | 'commitSha'>;
+
+/** What `perform` or `reconcile` found on the remote. */
+export type FactoryEffectResult = { prNumber?: number };
+
+/**
+ * Runs one remote effect through the run journal: intent, call, confirmation.
+ * After a failed call, and on a replay of an `uncertain` intent, `reconcile`
+ * reads the exact remote result before any retry. It returns null when the
+ * effect did not happen and throws when the remote state conflicts.
+ */
+export async function runJournaledEffect(
+  orchestrator: FactoryOrchestrator,
+  runId: string,
+  intent: FactoryEffectIntent,
+  steps: {
+    perform(): Promise<FactoryEffectResult>;
+    reconcile(): Promise<FactoryEffectResult | null>;
+  },
+): Promise<FactoryRunEffect> {
+  const { effect, replay } = await orchestrator.recordEffectIntent(runId, intent);
+  if (effect.status === 'confirmed') return effect;
+  let result = replay ? await steps.reconcile() : null;
+  if (!result) {
+    try {
+      result = await steps.perform();
+    } catch (error) {
+      // The call may have reached the remote before it failed.
+      result = await steps.reconcile();
+      if (!result) throw error;
+    }
+  }
+  const confirmed = await orchestrator.confirmEffect(runId, intent.kind, result);
+  return confirmed.effects!.find((item) => item.kind === intent.kind)!;
 }
 
 /**
@@ -338,6 +386,66 @@ export class FactoryOrchestrator {
     return this.save({ ...run, implementation, state: 'verifying' });
   }
 
+  /**
+   * Journal a remote effect before the call. A push needs this process's live
+   * lease, so an attempt whose lease expired cannot start one. When the journal
+   * has the same effect already, it is returned with `replay: true`; one with
+   * a different branch or commit stops the run.
+   */
+  async recordEffectIntent(
+    id: string,
+    intent: FactoryEffectIntent,
+  ): Promise<{ effect: FactoryRunEffect; replay: boolean }> {
+    const run = await this.requireState(id, [EFFECT_STATE[intent.kind]], []);
+    if (intent.kind === 'push') this.assertLeaseHolder(run);
+    const existing = run.effects?.find((effect) => effect.kind === intent.kind);
+    if (existing) {
+      if (existing.branch !== intent.branch || existing.commitSha !== intent.commitSha) {
+        throw new FactoryEffectConflictError(
+          `Factory run ${id} already journaled a ${intent.kind} to ${existing.branch}${existing.commitSha ? ` at ${existing.commitSha}` : ''}.`,
+        );
+      }
+      return { effect: existing, replay: true };
+    }
+    const effect: FactoryRunEffect = {
+      kind: intent.kind,
+      branch: intent.branch,
+      ...(intent.commitSha ? { commitSha: intent.commitSha } : {}),
+      attempt: run.implementationLease?.attempt ?? 1,
+      status: 'uncertain',
+    };
+    await this.save({ ...run, effects: [...(run.effects ?? []), effect] });
+    return { effect, replay: false };
+  }
+
+  /** Record the remote result of a journaled effect. */
+  async confirmEffect(
+    id: string,
+    kind: FactoryRunEffect['kind'],
+    result: FactoryEffectResult,
+  ): Promise<FactoryRun> {
+    const run = await this.get(id);
+    const effect = run.effects?.find((item) => item.kind === kind);
+    if (!effect) throw new Error(`Factory run ${id} has no ${kind} intent to confirm.`);
+    if (effect.status === 'confirmed') {
+      if (effect.prNumber !== result.prNumber) {
+        throw new FactoryEffectConflictError(
+          `Factory run ${id} already confirmed its ${kind} as PR #${effect.prNumber}.`,
+        );
+      }
+      return run;
+    }
+    const confirmed: FactoryRunEffect = {
+      ...effect,
+      ...(result.prNumber ? { prNumber: result.prNumber } : {}),
+      status: 'confirmed',
+    };
+    return this.save({
+      ...run,
+      effects: run.effects!.map((item) => (item.kind === kind ? confirmed : item)),
+    });
+  }
+
   async recordVerification(id: string, passed: boolean, failure?: string): Promise<FactoryRun> {
     const run = await this.requireState(id, ['verifying'], ['reviewing', 'failed']);
     const normalizedFailure = failure ?? 'Repository verification failed.';
@@ -414,6 +522,12 @@ export class FactoryOrchestrator {
     return next;
   }
 }
+
+/** The run state in which each effect happens. */
+const EFFECT_STATE: Record<FactoryRunEffect['kind'], FactoryRun['state']> = {
+  push: 'verifying',
+  'draft-pr': 'reviewing',
+};
 
 /**
  * How long an `implementing` claim is exclusive. It exceeds the implementer's

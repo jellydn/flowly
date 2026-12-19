@@ -71,6 +71,27 @@ export class FactoryDraftPrPublisher {
     if (!run.review) {
       throw new Error(`Factory run ${run.id} must be independently reviewed first.`);
     }
+    const ours = await this.find(run);
+    if (ours) return ours;
+
+    const created = await this.client.createDraftPullRequest({
+      title: `[factory] ${run.task.title}`,
+      body: renderFactoryPrBody(run),
+      head: run.branch!,
+      base: this.options.baseBranch ?? 'main',
+    });
+    if (!isReusableDraft(created)) {
+      throw new Error('Factory publisher refused a non-draft pull request.');
+    }
+    return created;
+  }
+
+  /**
+   * The open draft PR that carries this run's marker, or null when there is
+   * none. It throws when the branch has a PR that this run cannot own, so a
+   * caller can reconcile an uncertain publication before it creates one.
+   */
+  async find(run: FactoryRun): Promise<FactoryPullRequestRecord | null> {
     if (!run.branch) throw new Error(`Factory run ${run.id} has no factory-owned branch.`);
     assertFactoryBranch(run.branch);
     const expectedRepository = `${this.client.owner}/${this.client.repo}`;
@@ -101,17 +122,7 @@ export class FactoryDraftPrPublisher {
         `Factory publisher refused: draft PR #${unowned.number} on ${run.branch} has no marker for factory run ${run.id}.`,
       );
     }
-
-    const created = await this.client.createDraftPullRequest({
-      title: `[factory] ${run.task.title}`,
-      body: renderFactoryPrBody(run),
-      head: run.branch,
-      base: this.options.baseBranch ?? 'main',
-    });
-    if (!isReusableDraft(created)) {
-      throw new Error('Factory publisher refused a non-draft pull request.');
-    }
-    return created;
+    return null;
   }
 }
 

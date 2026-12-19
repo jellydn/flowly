@@ -172,6 +172,18 @@ export const factoryRunSchema = v.object({
       vmName: v.optional(v.pipe(v.string(), v.minLength(1))),
     }),
   ),
+  effects: v.optional(
+    v.array(
+      v.object({
+        kind: v.picklist(['push', 'draft-pr'] as const),
+        branch: v.pipe(v.string(), v.minLength(1)),
+        commitSha: v.optional(v.pipe(v.string(), v.minLength(1))),
+        prNumber: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+        attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        status: v.picklist(['uncertain', 'confirmed'] as const),
+      }),
+    ),
+  ),
   events: v.optional(v.array(factoryRunEventSchema)),
 });
 
