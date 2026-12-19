@@ -16,7 +16,9 @@ let sentryIntake: ReturnType<typeof createSentryIntake> | undefined;
 
 app.post('/webhooks/sentry', async (c) => {
   const secret = process.env['SENTRY_CLIENT_SECRET'];
-  if (!secret) return c.json({ outcome: 'not-configured' }, 503);
+  if (!secret || !process.env['GITHUB_TOKEN'] || !process.env['GITHUB_REPOSITORY']?.includes('/')) {
+    return c.json({ outcome: 'not-configured' }, 503);
+  }
   sentryIntake ??= createSentryIntake({ secret, tracker: GitHubClient.fromEnv(process.env) });
   const { httpStatus, ...result } = await sentryIntake({
     rawBody: await c.req.text(),

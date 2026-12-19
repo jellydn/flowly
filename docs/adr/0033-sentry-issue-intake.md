@@ -34,7 +34,7 @@ secret, in `Sentry-Hook-Signature`. The signature does not cover
 
 1. **`POST /webhooks/sentry` in `app.ts`** calls `createSentryIntake`
    (`sentry/intake.ts`). It needs `SENTRY_CLIENT_SECRET`, `GITHUB_TOKEN`, and
-   `GITHUB_REPOSITORY`; without the secret it answers 503 and does nothing.
+   `GITHUB_REPOSITORY`; without any of them it answers 503 and does nothing.
 2. **Verify first.** The handler checks the signature over the raw body with a
    constant-time compare before it parses JSON. A missing or wrong signature
    gets 401 and no GitHub call.
@@ -53,7 +53,7 @@ secret, in `Sentry-Hook-Signature`. The signature does not cover
    backticks and HTML comment delimiters.
 5. **One GitHub issue per Sentry issue.** A hidden marker
    `<!-- flowly-sentry-issue:<id> -->` in the body keys the issue. The handler
-   finds it among issues with the `sentry` label (all states). It creates the
+   finds it among issues with the `sentry` label (all states, up to 10,000). It creates the
    issue when none has the marker, updates it otherwise, writes nothing when
    the body would not change, and reopens a closed issue on a regression.
 6. **Flowly owns one block of the body.** The block between
@@ -115,7 +115,13 @@ This ADR does not choose where the receiver runs. The options:
   new issue otherwise, and an issue without the `sentry` label is not found
   again, so the next delivery creates another one.
 - A person who removes the `sentry` label or the marker breaks the link; the
-  next delivery opens a new issue.
+  next delivery opens a new issue. So does a repository with more than 10,000
+  `sentry` issues, because the lookup reads at most 100 pages.
+- A failed GitHub call answers 502 and is not retried in the process. The next
+  Sentry delivery for the issue reads GitHub again and writes the current
+  report.
+- The route reads the secret and the token once; changing them needs a
+  restart.
 - The signature does not cover the timestamp, so a captured delivery can be
   replayed. A replay only writes the same issue again.
 - The e-mail and IP scrub is a pattern match. Other personal data inside an
