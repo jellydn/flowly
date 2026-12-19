@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "mandatory": ["npm run check"],
+  "definitions": [
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "vite.config.ts",
+    "scripts/check-doc-tree.ts",
+    "scripts/flowly-eval.ts",
+    "eval/suites/sample.json",
+    ".github/workflows/"
+  ]
+}

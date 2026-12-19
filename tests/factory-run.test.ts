@@ -525,6 +525,19 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
     const stopped = await runFactoryPipeline(task, unknown);
     assert.match(stopped.failure!, /^Repair spend limit cannot be checked/);
     assert.equal(unknownCalls.filter((call) => call.startsWith('implement:')).length, 1);
+
+    // A negative cost would lower the spend; it makes the round's cost unknown instead.
+    const invalid = pipelineDependencies([]);
+    invalid.autonomyPolicy = repairPolicy({ maxRounds: 3, maxSpendUsd: 1 });
+    invalid.reviewer = dependencies.reviewer;
+    invalid.implementer = {
+      async implement(input) {
+        input.reportUsage?.({ costUsd: 0.6 });
+        input.reportUsage?.({ costUsd: -5 });
+      },
+    };
+    const invalidStopped = await runFactoryPipeline(task, invalid);
+    assert.match(invalidStopped.failure!, /^Repair spend limit cannot be checked/);
     assert.equal(
       [...calls, ...unknownCalls].some((call) => call.startsWith('create:')),
       false,

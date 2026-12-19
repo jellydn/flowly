@@ -43,7 +43,6 @@ import process from 'node:process';
 import { createAgentFactoryImplementer, runFlueImplementer } from '../factory/agent-implementer.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
 import { dispatchFactoryLabeledIssue, factoryTaskFromIssuesEvent } from '../factory/dispatch.ts';
-import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
 import { FactoryWorkspaceManager } from '../factory/workspace-lifecycle.ts';
@@ -54,6 +53,12 @@ import {
   createModelFactoryReview,
 } from '../factory/model-adapters.ts';
 import { createFactoryModelCall } from '../factory/model.ts';
+import {
+  meterImplementer,
+  meterModelCall,
+  meterVerifier,
+  recordUsageInRun,
+} from '../factory/usage.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
 import {
   FactoryDraftPrPublisher,
@@ -62,8 +67,7 @@ import {
 import { createGitHubFactoryRunStore, withGitHubRunMirror } from '../factory/run-state-store.ts';
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
 import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
-import { FactoryVerificationRunner } from '../factory/verification.ts';
-import { createSandboxFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
+import { createNativeFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
 import { GitHubClient } from '../github/client.ts';
 import { createRepositoryReader } from '../tools/repository.ts';
 import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
@@ -131,12 +135,15 @@ async function main(): Promise<void> {
     process.env.FACTORY_MODEL ??
     process.env.REPO_ASSISTANT_MODEL ??
     'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free';
-  const modelCall = createFactoryModelCall(model, process.env);
-  const repository = await createRepositoryReader(repositoryPath);
-  const review = createModelFactoryReview(modelCall);
   const task = factoryTaskFromIssuesEvent(eventName, payload);
   const store = createFactoryRunStore(client, task.issueNumber, !smolvmConfig);
   const events = new StoredFactoryEventLog(store, task.repository);
+  const sink = recordUsageInRun(store, events, task);
+  const modelCall = createFactoryModelCall(model, process.env);
+  const stageCall = (stage: 'classifier' | 'planner' | 'reviewer') =>
+    meterModelCall(modelCall, { stage, model, sink });
+  const repository = await createRepositoryReader(repositoryPath);
+  const review = createModelFactoryReview(stageCall('reviewer'));
   const gitAdapter = new FactoryGitAdapter({
     sourceRepository: repositoryPath,
     workspaceRoot,
@@ -176,19 +183,17 @@ async function main(): Promise<void> {
         progress: createIssueCommentProgress(client),
         git,
         implementer: createAgentFactoryImplementer(model),
-        verifier: verifyInCandidateCopy(
-          verifierBackend === 'sandbox'
-            ? createSandboxFactoryVerifier(process.env)
-            : new FactoryVerificationRunner(),
-        ),
+        verifier: createNativeFactoryVerifier(process.env),
         learning: createRepositoryLearningFromEnv(process.env, client, repositoryPath),
         publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client)),
       };
 
   const run = await dispatchFactoryLabeledIssue(eventName, payload, {
     ...executorDependencies,
-    classifier: createModelFactoryClassifier(modelCall),
-    planner: createModelFactoryPlanner(modelCall, repository),
+    implementer: meterImplementer(executorDependencies.implementer, { model, executor, sink }),
+    verifier: meterVerifier(executorDependencies.verifier, { executor, sink }),
+    classifier: createModelFactoryClassifier(stageCall('classifier')),
+    planner: createModelFactoryPlanner(stageCall('planner'), repository),
     reviewer: review.reviewer,
     readDiff: async (current) => {
       if (!current.branch || !current.implementation) {

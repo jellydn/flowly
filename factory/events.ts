@@ -16,6 +16,8 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'stage.completed',
   'stage.failed',
   'tool.invoked',
+  /** One model call or executor run with its usage, also when it failed (ADR 0026). */
+  'usage.recorded',
   'verification.completed',
   'gate.evaluated',
   'review.completed',
@@ -50,8 +52,13 @@ export type FactoryUsage = {
   durationMs?: number;
   /** USD for the work this event closes, not a running total. */
   cost?: number;
-  /** `reported` (the default) comes from the provider bill; `estimated` from a price table. */
-  costSource?: 'reported' | 'estimated';
+  /**
+   * `reported` (the default) comes from the provider bill; `estimated` from a price table;
+   * `unknown` keeps `cost` unset, never zero (ADR 0026).
+   */
+  costSource?: 'reported' | 'estimated' | 'unknown';
+  /** PROVIDER_PRICING_VERSION of an `estimated` cost. */
+  pricingVersion?: string;
   inspectionBudgetUsed?: number;
   unknown: string[];
 };
@@ -204,14 +211,15 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     repairs: [],
     effects: [],
     gates: [],
-    usage: emptyUsage(),
+    usage: { unknown: [] },
   };
+  let usageRecorded = false;
   const stages = new Map<string, FactoryStageProjection>();
 
   for (const event of ordered) {
     projection.attempts = Math.max(projection.attempts, event.attempt);
     mergeIdentifiers(projection, event.metadata);
-    mergeUsage(projection.usage, event.metadata.usage);
+    usageRecorded = mergeUsage(projection.usage, event.metadata.usage) || usageRecorded;
     if (Array.isArray(event.metadata.criteria)) {
       projection.criteria = event.metadata.criteria.map(readCriterion);
     }
@@ -328,6 +336,8 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     }
   }
   projection.stages = [...stages.values()];
+  // Without any usage record, tokens and cost are unknown, never zero.
+  if (!usageRecorded) projection.usage = emptyUsage();
   return projection;
 }
 
@@ -856,21 +866,21 @@ function mergeIdentifiers(
   projection.workspaceId = optionalString(metadata.workspaceId) ?? projection.workspaceId;
 }
 
-function mergeUsage(usage: FactoryUsage, value: unknown): void {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+/** Each event holds the usage of the work it closes, so the run total is a sum. */
+function mergeUsage(usage: FactoryUsage, value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const incoming = value as FactoryUsage;
   if (incoming.model) usage.model = incoming.model;
-  if (typeof incoming.inputTokens === 'number') usage.inputTokens = incoming.inputTokens;
-  if (typeof incoming.outputTokens === 'number') usage.outputTokens = incoming.outputTokens;
-  if (typeof incoming.cacheTokens === 'number') usage.cacheTokens = incoming.cacheTokens;
-  if (typeof incoming.durationMs === 'number') usage.durationMs = incoming.durationMs;
-  if (typeof incoming.cost === 'number') usage.cost = incoming.cost;
+  for (const key of ['inputTokens', 'outputTokens', 'cacheTokens', 'durationMs', 'cost'] as const) {
+    if (typeof incoming[key] === 'number') usage[key] = (usage[key] ?? 0) + incoming[key];
+  }
   if (typeof incoming.inspectionBudgetUsed === 'number') {
     usage.inspectionBudgetUsed = incoming.inspectionBudgetUsed;
   }
   if (Array.isArray(incoming.unknown)) {
     usage.unknown = [...new Set([...usage.unknown, ...incoming.unknown.map(String)])];
   }
+  return true;
 }
 
 function emptyUsage(): FactoryUsage {
