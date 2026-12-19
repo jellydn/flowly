@@ -2,6 +2,9 @@
 
 [Research index](./README.md) · [Security findings](./security.md) · [MVP contract](./target-and-mvp.md)
 
+The ["Flowly builds Flowly" goal](../../goals/flowly-builds-flowly/goal.md) orders these
+items into waves and sets the measures that decide when the core loop is reliable.
+
 Priorities: **P0** blocks unattended native execution; **P1** blocks the proposed
 recoverable pilot; **P2** is an experiment after evidence exists. Complexity:
 **S** = one module/contract, **M** = a few modules with integration tests,

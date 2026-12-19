@@ -201,6 +201,9 @@ the trusted enforcement code and repository-specific verification.
 Run `npm run eval:dashboard` after saving runs with `npm run eval -- run`.
 The server binds only to loopback, on port 4310 (`PORT` overrides it). It reads
 `FLOWLY_EVAL_RESULTS_DIR` (legacy `FLUE_EVAL_RESULTS_DIR`, default `eval/results`).
+The dashboard ignores `FLOWLY_PROJECT`. To view one project's reports, set
+`FLOWLY_EVAL_RESULTS_DIR` to its `$FLOWLY_HOME/projects/<id>/eval-results/` directory
+(see [ADR 0020](../docs/adr/0020-local-project-registry.md)).
 No benchmark execution, review mutation, or provider calls are available through HTTP.
 
 Filter history by suite, model, mode, and date. Select baseline and candidate runs
