@@ -1,23 +1,47 @@
 # Flow: from a Sentry error to a verified draft PR
 
-[All flows](./README.md) · Status: **gap in Flowly; a manual bridge through GitHub issues**
+[All flows](./README.md) · Status: **works with setup; you host the receiver** ([ADR 0033](../adr/0033-sentry-issue-intake.md))
 
-**Flowly has no Sentry code.** It does not receive Sentry webhooks, call the
-Sentry API, or read stack traces from Sentry. The factory starts only from a
-labeled GitHub issue. So a Sentry error reaches Flowly only after it becomes a
-GitHub issue. Sentry can create that issue itself; Flowly then runs the
-[GitHub issues flow](./github-issues.md).
+The factory starts only from a labeled GitHub issue. A Sentry error reaches
+Flowly after it becomes a GitHub issue. Flowly's Sentry intake can write that
+issue for you (Path 0), or Sentry's own GitHub integration can (Path A). Then
+Flowly runs the [GitHub issues flow](./github-issues.md).
 
 ```text
-Sentry issue ──► GitHub issue (Sentry's integration) ──► human triage ──► label `factory` ──► issues flow ──► draft PR
-                                                           │
-                                                           └── adds expected behavior, criteria, removes personal data
+Sentry issue ──► GitHub issue, label `sentry` ──► human triage ──► label `factory` ──► issues flow ──► draft PR
+                 (Flowly intake or Sentry's       │
+                  integration)                    └── adds expected behavior and criteria
 ```
 
-Nobody has tested this bridge with Flowly. The Sentry features below come from
-[Sentry's GitHub integration docs](https://docs.sentry.io/organization/integrations/source-code-mgmt/github/).
+Nobody has run either path end to end with a live Sentry project. The Sentry
+features below come from
+[Sentry's webhook docs](https://docs.sentry.io/organization/integrations/integration-platform/webhooks/)
+and [GitHub integration docs](https://docs.sentry.io/organization/integrations/source-code-mgmt/github/).
 
-## Path A (recommended): a person creates and labels the issue
+## Path 0 (recommended): Flowly's Sentry intake writes the issue
+
+| #   | You do                                                                                                                                                                                                               | Flowly does                                                                                                                                                                                                         |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Choose where `POST /webhooks/sentry` runs. ADR 0033 lists the options; Flowly does not deploy it.                                                                                                                    | Nothing.                                                                                                                                                                                                            |
+| 2   | Run the node server (`npm run build`, then `node dist/server.mjs`) behind HTTPS with `SENTRY_CLIENT_SECRET`, `GITHUB_TOKEN` (push access), and `GITHUB_REPOSITORY`. Expose only `/webhooks/sentry`. Run one process. | Answers 503 until all three are set.                                                                                                                                                                                |
+| 3   | In Sentry, create an internal integration with that webhook URL. Subscribe to **issue** webhooks. Add an issue alert rule for new and regressed issues whose action sends to the integration.                        | Rejects a delivery with a missing or wrong signature (401).                                                                                                                                                         |
+| 4   | Nothing.                                                                                                                                                                                                             | Creates or updates **one** GitHub issue per Sentry issue, labeled `sentry`: link, new or regressed, level, release, event count, seen times, exception, and the top five in-app frames. Reopens it on a regression. |
+| 5   | Write expected behavior and criteria below Flowly's section. Check that the exception text has no personal data. Add the `factory` label.                                                                            | Runs the [issues flow](./github-issues.md). Later Sentry deliveries rewrite only Flowly's section, so your text stays.                                                                                              |
+
+What the intake copies, and what it drops:
+
+- It copies ids, the title, the level, the link, the exception type and
+  message, in-app frame file, line, and function, the release, the event count,
+  and seen times.
+- It never copies the user, the request (URL, cookies, headers, body),
+  contexts, tags, breadcrumbs, extra data, absolute paths, source lines, or
+  frame variables.
+- It replaces e-mail and IP addresses in the copied text with `[email]` and
+  `[ip]`. Other personal data inside a message, such as a name, can still get
+  through, so step 5 asks you to check.
+- It adds the `sentry` label only, never `factory`, and it never starts a run.
+
+## Path A: a person creates the issue with Sentry's integration
 
 | #   | You do                                                                                      | Flowly does                                 |
 | --- | ------------------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -66,26 +90,20 @@ after the plan. Reasons:
 
 ## What Flowly does not do for errors
 
-- **No direct Sentry intake** ([#230](https://github.com/jellydn/flowly/issues/230)). No webhook, API client, or event route.
+- **No hosted receiver.** Flowly ships the webhook route, not a deployment.
+  You run it (Path 0). Flowly has no Sentry API client.
 - **No reproduction against production data.** Checks run offline in a clone.
 - **No check after deploy** ([#232](https://github.com/jellydn/flowly/issues/232)). OpenAI's Performance Factory confirms that the
   problem stopped after a fix ships. Flowly ends at the draft PR and does not
   watch Sentry for the error to stop or come back.
 - **No Sentry reference in the PR.** The PR body says `Closes #<issue>` only.
-  Add the Sentry short ID yourself if you use Sentry's "resolve via PR".
+  The issue that Path 0 writes keeps the Sentry link. Add the Sentry short ID
+  to the PR yourself if you use Sentry's "resolve via PR".
 
-## Proposed design if we build Sentry intake ([#230](https://github.com/jellydn/flowly/issues/230))
+## Why a person still adds `factory`
 
-[ADR 0018](../adr/0018-usage-flows-and-issue-intake.md) keeps the
-GitHub issue as the only factory intake. A future Sentry adapter would:
-
-1. receive a verified Sentry webhook for a new or regressed issue;
-2. create or update **one** GitHub issue per Sentry issue, with a fixed template:
-   exception, top in-app frames, release, event count, and a link;
-3. strip known personal-data fields before the text leaves Sentry's data;
-4. add a triage label, never `factory`; and
-5. let a person add expected behavior and the `factory` label.
-
-Run identity, duplicate handling, progress comments, and `Closes #<issue>` then
-keep working with no factory change. Sentry's own Seer Autofix is another
-option for teams that want Sentry to propose fixes.
+[ADR 0018](../adr/0018-usage-flows-and-issue-intake.md) keeps the GitHub issue
+as the only factory intake, and [ADR 0033](../adr/0033-sentry-issue-intake.md)
+keeps the intake to a triage label. Run identity, duplicate handling, progress
+comments, and `Closes #<issue>` then work with no factory change. Sentry's own
+Seer Autofix is another option for teams that want Sentry to propose fixes.
