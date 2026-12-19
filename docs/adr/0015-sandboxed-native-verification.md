@@ -36,8 +36,9 @@ today, because nothing installs the lockfile.
    user, PID, network, IPC and UTS namespaces, `--disable-userns`,
    `--die-with-parent` and `--new-session`. Only read-only system directories,
    a short list of `/etc` files, the Node install that runs Flowly, and the
-   candidate tree at `/workspace` are mounted. The tree's `.git` is read-only,
-   because trusted host Git reads it later. `HOME` and `/tmp` are a new tmpfs.
+   candidate tree at `/workspace` are mounted. The factory passes the
+   metadata-free copy of the committed tree from ADR 0017; if a tree has a
+   `.git`, it is mounted read-only, because trusted host Git reads it. `HOME` and `/tmp` are a new tmpfs.
    No host `HOME`, credential, Docker socket, or other socket is mounted, and
    the environment is an explicit list.
 3. **Limits.** Wall-clock timeout and output bytes as in the host runner, plus

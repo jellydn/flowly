@@ -45,6 +45,8 @@ export function stopBeforePush(git: FactoryGitMutator): FactoryGitMutator {
       git.createWorkspace(id, branch, baseRef, fence),
     commit: (workspace, message) => git.commit(workspace, message),
     isPristine: (workspace, commitSha) => git.isPristine(workspace, commitSha),
+    // This mutator never pushes, so no push of the run can be on the remote.
+    remoteBranchSha: async () => null,
     complete: git.complete ? (id, fence) => git.complete!(id, fence) : undefined,
     fail: git.fail ? (id, fence) => git.fail!(id, fence) : undefined,
     async push(workspace, commitSha) {

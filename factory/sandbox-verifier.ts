@@ -230,7 +230,7 @@ function sandboxArguments(workspace: string, runtimePrefix: string, network: boo
     '--bind',
     workspace,
     SANDBOX_WORKDIR,
-    // Trusted host Git later reads this metadata, so checks must not change it.
+    // The factory passes a copy without .git (ADR 0017); a direct caller's .git stays read-only.
     ...readOnly(path.join(workspace, '.git'), `${SANDBOX_WORKDIR}/.git`),
     '--chdir',
     SANDBOX_WORKDIR,
