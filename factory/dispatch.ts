@@ -1,4 +1,5 @@
 import { runFactoryPipeline, type FactoryPipelineDependencies } from './run.ts';
+import { FACTORY_BASE_BRANCH_PATTERN } from './schema.ts';
 import type { FactoryRun, FactoryTask } from './types.ts';
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -62,6 +63,24 @@ export function factoryTaskFromIssuesEvent(eventName: string, payload: unknown):
     body,
     repository,
   };
+}
+
+/**
+ * The base branch for clone, diff, and draft PR (ADR 0031): FACTORY_BASE_BRANCH,
+ * else the repository's default branch from the event payload, else `main`.
+ */
+export function resolveFactoryBaseBranch(
+  env: { FACTORY_BASE_BRANCH?: string },
+  payload: unknown,
+): string {
+  const repository = isObject(payload) ? payload['repository'] : undefined;
+  const fromPayload = isObject(repository) ? repository['default_branch'] : undefined;
+  const branch =
+    env.FACTORY_BASE_BRANCH || (typeof fromPayload === 'string' && fromPayload) || 'main';
+  if (!FACTORY_BASE_BRANCH_PATTERN.test(branch)) {
+    throw new Error(`Factory base branch "${branch}" is not a valid branch name.`);
+  }
+  return branch;
 }
 
 export async function dispatchFactoryLabeledIssue(

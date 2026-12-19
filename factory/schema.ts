@@ -9,6 +9,15 @@ import {
   type FactoryRunState,
 } from './types.ts';
 
+/**
+ * A branch name that Git accepts as `refs/heads/<name>` (`git check-ref-format`)
+ * and that `git checkout` cannot read as an option or a revision range.
+ */
+export const FACTORY_BASE_BRANCH_PATTERN =
+  // oxlint-disable-next-line no-control-regex -- Git rejects exactly these control bytes.
+  /^(?!-)(?!\.)(?!.*(?:\.\.|\/\/|\/\.|@\{|\.lock\/))[^\x00-\x20\x7f~^:?*[\\]+(?<![/.]|\.lock)$/u;
+const GIT_SHA_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
 const factoryRunStateSchema = v.picklist(
   FACTORY_RUN_STATES as unknown as [FactoryRunState, ...FactoryRunState[]],
 );
@@ -51,6 +60,16 @@ const failedCheckSchema = v.object({
 
 const implementationResultSchema = v.object({
   workspaceId: v.pipe(v.string(), v.minLength(1)),
+  baseRef: v.optional(
+    v.pipe(
+      v.string(),
+      v.check(
+        (ref) => ref.startsWith('origin/') && FACTORY_BASE_BRANCH_PATTERN.test(ref.slice(7)),
+        'baseRef must be origin/<branch>.',
+      ),
+    ),
+  ),
+  baseSha: v.optional(v.pipe(v.string(), v.regex(GIT_SHA_PATTERN))),
   commitSha: v.pipe(v.string(), v.minLength(1)),
   changedFiles: v.array(v.string()),
   commands: v.array(
@@ -188,7 +207,7 @@ const implementationLeaseSchema = v.object({
 const executionSchema = v.object({
   executor: v.picklist(['local', 'smolvm'] as const),
   attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  baseSha: v.pipe(v.string(), v.regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)),
+  baseSha: v.pipe(v.string(), v.regex(GIT_SHA_PATTERN)),
   vmName: v.optional(v.pipe(v.string(), v.minLength(1))),
 });
 
