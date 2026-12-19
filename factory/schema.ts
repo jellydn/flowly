@@ -51,6 +51,8 @@ const failedCheckSchema = v.object({
 
 const implementationResultSchema = v.object({
   workspaceId: v.pipe(v.string(), v.minLength(1)),
+  baseRef: v.optional(v.pipe(v.string(), v.minLength(1))),
+  baseSha: v.optional(v.pipe(v.string(), v.minLength(1))),
   commitSha: v.pipe(v.string(), v.minLength(1)),
   changedFiles: v.array(v.string()),
   commands: v.array(

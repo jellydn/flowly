@@ -13,6 +13,9 @@
  *   GITHUB_EVENT_PATH  – path to the event payload JSON
  * Optional:
  *   REPOSITORY_PATH    – checkout root (defaults to cwd)
+ *   FACTORY_BASE_BRANCH – base branch for clone, diff, and draft PR (defaults to the payload's
+ *                        repository.default_branch, else main; ADR 0031). REPOSITORY_PATH
+ *                        must have it as a local branch, because the clone copies local branches.
  *   FACTORY_WORKSPACE_ROOT – isolated clone root (defaults to <cwd>/.factory-workspaces)
  *   FACTORY_WORKSPACE_STORE – optional JSON directory for workspace lifecycle records
  *   FACTORY_RUN_STORE      – local JSON directory (dev only; Actions uses an issue comment)
@@ -42,7 +45,11 @@ import path from 'node:path';
 import process from 'node:process';
 import { createAgentFactoryImplementer, runFlueImplementer } from '../factory/agent-implementer.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
-import { dispatchFactoryLabeledIssue, factoryTaskFromIssuesEvent } from '../factory/dispatch.ts';
+import {
+  dispatchFactoryLabeledIssue,
+  factoryTaskFromIssuesEvent,
+  resolveFactoryBaseBranch,
+} from '../factory/dispatch.ts';
 import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
@@ -135,6 +142,8 @@ async function main(): Promise<void> {
   const repository = await createRepositoryReader(repositoryPath);
   const review = createModelFactoryReview(modelCall);
   const task = factoryTaskFromIssuesEvent(eventName, payload);
+  const baseBranch = resolveFactoryBaseBranch(process.env, payload);
+  const baseRef = `origin/${baseBranch}`;
   const store = createFactoryRunStore(client, task.issueNumber, !smolvmConfig);
   const events = new StoredFactoryEventLog(store, task.repository);
   const gitAdapter = new FactoryGitAdapter({
@@ -182,7 +191,9 @@ async function main(): Promise<void> {
             : new FactoryVerificationRunner(),
         ),
         learning: createRepositoryLearningFromEnv(process.env, client, repositoryPath),
-        publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client)),
+        publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client), {
+          baseBranch,
+        }),
       };
 
   const run = await dispatchFactoryLabeledIssue(eventName, payload, {
@@ -198,9 +209,10 @@ async function main(): Promise<void> {
         id: current.implementation.workspaceId,
         path: path.join(workspaceRoot, current.implementation.workspaceId),
         branch: current.branch,
-        baseRef: 'origin/main',
+        baseRef: current.implementation.baseRef ?? baseRef,
       });
     },
+    baseRef,
     judgmentsFrom: review.judgmentsFrom,
     checkPolicy: readPinnedCheckPolicy,
     autonomyPolicy,

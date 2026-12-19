@@ -536,6 +536,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       path: workspace.path,
       branch: workspace.branch,
       baseRef: workspace.baseRef,
+      ...(workspace.baseSha ? { baseSha: workspace.baseSha } : {}),
     };
   }
 

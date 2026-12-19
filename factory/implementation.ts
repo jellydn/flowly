@@ -239,6 +239,8 @@ async function implementAndVerify(
   );
   const verifying = await dependencies.orchestrator.recordImplementation(implementing.id, {
     workspaceId: workspace.id,
+    baseRef: workspace.baseRef,
+    ...(workspace.baseSha ? { baseSha: workspace.baseSha } : {}),
     commitSha: commit.commitSha,
     changedFiles: commit.changedFiles,
     commands: [],

@@ -92,6 +92,26 @@ describe('FactoryWorkspaceManager', () => {
     );
   });
 
+  test('records a non-main base and refuses to rehydrate after that base moves', async () => {
+    const { manager, git } = await createManager();
+    const workspace = await manager.createWorkspace('run-228', 'factory/228-base', 'origin/develop');
+    assert.equal(workspace.baseRef, 'origin/develop');
+    assert.equal(workspace.baseSha, SHA);
+    await manager.suspend(workspace.id);
+
+    const moved = 'c'.repeat(40);
+    git.resolveSha = async (_workspace, ref) => (ref === 'origin/develop' ? moved : SHA);
+    await assert.rejects(
+      () =>
+        manager.resume(workspace.id, {
+          runId: 'run-228',
+          branch: 'factory/228-base',
+          repositoryId: 'jellydn/flowly',
+        }),
+      new RegExp(`base moved from ${SHA} to ${moved}; refusing silent rehydrate`),
+    );
+  });
+
   test('concurrent allocation for the same attempt converges on one record', async () => {
     const { manager, store } = await createManager();
     const input = {
