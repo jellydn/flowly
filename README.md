@@ -167,7 +167,7 @@ REPOSITORY_PATH=/path/to/target-checkout \
 npm run run-factory
 ```
 
-The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory runs ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
+The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory runs. A `security-failure` demotes until you change the policy `version` to reset it ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
 
 ### Configuration
 
