@@ -166,6 +166,22 @@ Residual risks:
 
 In GitHub Actions the run state lives in a hidden comment on the source issue, and the workflow's per-issue concurrency group keeps one writer. A supervised worker with a persistent disk can set `FACTORY_RUN_DB` instead. Flowly then keeps runs in a local SQLite journal, where each save is one transaction and only one process can create each revision. The worker records each push and draft PR before the call. After a crash, a replay reads the remote result before it calls again, so it does not create a second draft PR. `npm run factory -- runs explain <id>` shows an effect without a confirmed result as `uncertain`. The issue comment becomes a mirror. See [ADR 0016](./docs/adr/0016-factory-run-effect-journal.md) and the [run journal runbook](./docs/factory-run-journal.md) for mounts, backups, and restore.
 
+## Verify in a bubblewrap sandbox (opt-in)
+
+By default, the local executor runs plan checks as the orchestrator's user, with only the network removed. Set `FLOWLY_VERIFIER=sandbox` to run each check in a disposable [bubblewrap](https://github.com/containers/bubblewrap) sandbox instead ([ADR 0015](./docs/adr/0015-sandboxed-native-verification.md)):
+
+- only the candidate tree (at `/workspace`; the factory passes a copy without `.git`, [ADR 0017](./docs/adr/0017-candidate-git-metadata-boundary.md)), read-only system directories, and the Node install that runs Flowly are mounted;
+- `HOME` and `/tmp` are private and empty, and no host credentials or sockets are visible;
+- each check has its own PID namespace, no network, and process, file size, memory, output, and time limits.
+
+| Variable                      | Default | Purpose                                                                                                                                                                                                                    |
+| ----------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FLOWLY_VERIFIER`             | `host`  | `sandbox` selects the sandbox verifier. Other values fail. Not used with `FLOWLY_EXECUTOR=smolvm`.                                                                                                                         |
+| `FLOWLY_VERIFIER_PREPARE`     | unset   | `npm-ci` runs `npm ci --ignore-scripts` from `package-lock.json` before the checks. Only that step gets the network and the variables that `FLOWLY_VERIFIER_PREPARE_ENV` names, so checks such as `npm test` pass offline. |
+| `FLOWLY_VERIFIER_PREPARE_ENV` | unset   | Comma-separated names of orchestrator variables, such as registry credentials, that only the preparation step receives.                                                                                                    |
+
+It needs Linux with bubblewrap 0.8 or later, util-linux `prlimit`, and unprivileged user namespaces (`sudo apt-get install bubblewrap` on Ubuntu). If the sandbox cannot start, the run fails with the reason. It never falls back to host execution. Preparation refuses a project `.npmrc` and lockfile entries outside the public npm registry. Block cloud metadata with a host firewall, because the preparation step shares the host network.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.

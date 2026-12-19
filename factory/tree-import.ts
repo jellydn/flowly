@@ -119,6 +119,55 @@ export function parseTreeArchive(
 }
 
 /**
+ * Read a candidate directory with the archive rules: regular files and
+ * symlinks that stay inside the tree only, and no `.git` entry at any depth.
+ */
+export async function readTree(
+  root: string,
+  limits: TreeArchiveLimits = DEFAULT_TREE_ARCHIVE_LIMITS,
+): Promise<TreeEntry[]> {
+  const entries: TreeEntry[] = [];
+  let bytes = 0;
+  const walk = async (relative: string): Promise<void> => {
+    for (const name of await readdir(path.join(root, relative))) {
+      const entryPath = relative ? `${relative}/${name}` : name;
+      if (name.toLowerCase() === '.git') {
+        throw new Error(`Candidate path "${entryPath}" touches Git metadata.`);
+      }
+      const target = path.join(root, entryPath);
+      const stat = await lstat(target);
+      if (stat.isDirectory()) {
+        await walk(entryPath);
+        continue;
+      }
+      if (entries.length >= limits.maxEntries) {
+        throw new Error(`Candidate tree has more than ${limits.maxEntries} entries.`);
+      }
+      if (stat.isSymbolicLink()) {
+        const link = assertSymlinkTarget(entryPath, await readlink(target));
+        entries.push({ path: entryPath, type: 'symlink', target: link });
+      } else if (stat.isFile()) {
+        bytes += stat.size;
+        if (bytes > limits.maxBytes) {
+          throw new Error(`Candidate tree is larger than ${limits.maxBytes} bytes.`);
+        }
+        const data = await readFile(target);
+        entries.push({
+          path: entryPath,
+          type: 'file',
+          data,
+          executable: (stat.mode & 0o111) !== 0,
+        });
+      } else {
+        throw new Error(`Candidate path "${entryPath}" is not a file, directory, or symlink.`);
+      }
+    }
+  };
+  await walk('');
+  return entries;
+}
+
+/**
  * Paths an implementation candidate may never add, change, or delete: CI and
  * workflow definitions, Flowly/Flue review and agent configuration, and Git
  * attribute/submodule files (at any depth) that change how trusted Git reads the tree.
