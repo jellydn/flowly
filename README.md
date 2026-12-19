@@ -397,7 +397,7 @@ Flowly keeps model decisions separate from trusted mutation code:
 - files, symlinks, dependencies, generated output, and oversized reads are bounded or skipped;
 - factory implementation runs in an isolated clone with no network access;
 - trusted adapters control Git and GitHub mutations;
-- verification runs have timeouts, bounded output, and command limits;
+- verification runs have timeouts, bounded output (64 KB per stream; a longer stream keeps its start and its end, where test runners print failures), and command limits;
 - factory branches must be `factory/*`;
 - independent review receives the issue, acceptance criteria, diff, and verification results, not implementer scratch data; and
 - draft publication has no approval or merge path.
