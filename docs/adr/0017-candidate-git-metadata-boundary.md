@@ -39,7 +39,8 @@ The smolvm executor already avoided this: the guest gets a committed tree, and
    `core.fsmonitor`, global attributes, credential helpers, and the `ext::`
    transport. It does not read system or global config, and it receives only
    `PATH`, `HOME`, `LANG`, `LC_ALL`, and `TMPDIR`.
-4. **Only the push receives credentials.** `push` adds the SSH agent socket and,
+4. **Only publication receives credentials.** `push`, and the `ls-remote` that
+   reconciles a push (`remoteBranchSha`, ADR 0016), add the SSH agent socket and,
    for an HTTPS remote, an `http.<origin>.extraheader` built from the adapter's
    `pushToken` (`GITHUB_TOKEN` in `run-factory`). Git reads it from
    `GIT_CONFIG_*` variables, so the token is not in the process arguments.
