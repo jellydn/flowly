@@ -43,6 +43,13 @@ Proposed [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this de
 with project identity, risk-based local/VPS execution and connected local runners.
 It is not implemented; existing environment-based entrypoints remain unchanged.
 
+Proposed [ADR 0014](../../docs/adr/0014-flowly-builds-flowly-milestone.md) sets the
+"Flowly builds Flowly" milestone: an issue goes through plan, implement, test, review,
+and a bounded repair loop to one draft PR, measured by task success, cost per accepted
+PR, interventions, issue-to-PR time, and post-merge defects. The repair loop and the
+metrics command are not implemented yet; the goal package is
+[`docs/goals/flowly-builds-flowly/`](../../docs/goals/flowly-builds-flowly/goal.md).
+
 [ADR 0012](../../docs/adr/0012-experimental-sprite-executor.md) records a rejected
 proposal for a Fly.io Sprite executor. Usage-based billing has no fixed cost limit,
 so Flowly does not implement it. `FLOWLY_EXECUTOR` selects `local` (default) or the

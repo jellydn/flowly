@@ -6,21 +6,22 @@ format. Each record captures the context, the decision, and the consequences.
 
 ## Index
 
-| ADR                                              | Title                                                        | Status   |
-| ------------------------------------------------ | ------------------------------------------------------------ | -------- |
-| [0001](./0001-event-router.md)                   | GitHub event router for agent dispatch                       | Accepted |
-| [0002](./0002-model-eval-benchmark.md)           | Model evaluation benchmark framework                         | Accepted |
-| [0003](./0003-tool-composition-seam.md)          | Tool composition seam for the inspection tool set            | Accepted |
-| [0004](./0004-live-eval-provider-seam.md)        | Live-eval provider seam                                      | Accepted |
-| [0005](./0005-transcript-based-showcase.md)      | Transcript-based static showcase and Pages asset conventions | Accepted |
-| [0006](./0006-factory-capability-profiles.md)    | Least-capability profiles per factory stage                  | Accepted |
-| [0007](./0007-factory-workspace-lifecycle.md)    | Isolated factory workspace lifecycle                         | Accepted |
-| [0008](./0008-factory-operator-control-plane.md) | Factory operator control plane                               | Accepted |
-| [0009](./0009-factory-safety-evals.md)           | Adversarial factory safety evals                             | Accepted |
-| [0010](./0010-vps-pilot-and-provider-policy.md)  | User-owned VPS pilot, simple approval and provider policy    | Accepted |
-| [0011](./0011-projects-and-runners.md)           | Project identity and risk-based local and VPS runners        | Proposed |
-| [0012](./0012-experimental-sprite-executor.md)   | Experimental opt-in Fly.io Sprite executor                   | Rejected |
-| [0013](./0013-shared-state-store-concurrency.md) | Concurrency contract for shared state stores                 | Accepted |
+| ADR                                              | Title                                                         | Status   |
+| ------------------------------------------------ | ------------------------------------------------------------- | -------- |
+| [0001](./0001-event-router.md)                   | GitHub event router for agent dispatch                        | Accepted |
+| [0002](./0002-model-eval-benchmark.md)           | Model evaluation benchmark framework                          | Accepted |
+| [0003](./0003-tool-composition-seam.md)          | Tool composition seam for the inspection tool set             | Accepted |
+| [0004](./0004-live-eval-provider-seam.md)        | Live-eval provider seam                                       | Accepted |
+| [0005](./0005-transcript-based-showcase.md)      | Transcript-based static showcase and Pages asset conventions  | Accepted |
+| [0006](./0006-factory-capability-profiles.md)    | Least-capability profiles per factory stage                   | Accepted |
+| [0007](./0007-factory-workspace-lifecycle.md)    | Isolated factory workspace lifecycle                          | Accepted |
+| [0008](./0008-factory-operator-control-plane.md) | Factory operator control plane                                | Accepted |
+| [0009](./0009-factory-safety-evals.md)           | Adversarial factory safety evals                              | Accepted |
+| [0010](./0010-vps-pilot-and-provider-policy.md)  | User-owned VPS pilot, simple approval and provider policy     | Accepted |
+| [0011](./0011-projects-and-runners.md)           | Project identity and risk-based local and VPS runners         | Proposed |
+| [0012](./0012-experimental-sprite-executor.md)   | Experimental opt-in Fly.io Sprite executor                    | Rejected |
+| [0013](./0013-shared-state-store-concurrency.md) | Concurrency contract for shared state stores                  | Accepted |
+| [0014](./0014-flowly-builds-flowly-milestone.md) | "Flowly builds Flowly" milestone and factory outcome measures | Proposed |
 
 ## Codebase map
 
@@ -43,7 +44,7 @@ documentation systems stay consistent.
 ## Creating a new ADR
 
 ```bash
-cp docs/adr/template.md docs/adr/0014-your-title.md
+cp docs/adr/template.md docs/adr/0015-your-title.md
 # fill in Context / Decision / Consequences, then add it to the index
 # and cross-link it from .planning/codebase/ARCHITECTURE.md
 ```
