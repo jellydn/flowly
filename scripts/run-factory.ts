@@ -41,6 +41,7 @@ import process from 'node:process';
 import { runFlueImplementer } from '../factory/agent-implementer.ts';
 import { dispatchFactoryLabeledIssue, factoryTaskFromIssuesEvent } from '../factory/dispatch.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
+import { meterImplementer, meterVerifier, recordUsageInRun } from '../factory/usage.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
 import { createGitHubFactoryRunStore, withGitHubRunMirror } from '../factory/run-state-store.ts';
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
@@ -103,10 +104,12 @@ async function main(): Promise<void> {
   const task = factoryTaskFromIssuesEvent(eventName, payload);
   const store = createFactoryRunStore(client, task.issueNumber, !smolvmConfig);
   const events = new StoredFactoryEventLog(store, task.repository);
+  const sink = recordUsageInRun(store, events, task);
   const factory = await createFactoryDependencies(process.env, {
     client,
     repository: process.env.GITHUB_REPOSITORY!,
     workspaceEvents: workspaceEventsToLog(events),
+    usageSink: sink,
   });
   const executorDependencies: FactoryExecutorDependencies = smolvmConfig
     ? await createSmolvmFactoryDependencies({
@@ -117,9 +120,12 @@ async function main(): Promise<void> {
         runAgent: runFlueImplementer(factory.model),
       })
     : { orchestrator: new FactoryOrchestrator(store), ...factory.localExecutor() };
+  const { model } = factory;
 
   const run = await dispatchFactoryLabeledIssue(eventName, payload, {
     ...executorDependencies,
+    implementer: meterImplementer(executorDependencies.implementer, { model, executor, sink }),
+    verifier: meterVerifier(executorDependencies.verifier, { executor, sink }),
     ...factory.stages,
     runUrl: actionsRunUrl(),
   });

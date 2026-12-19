@@ -212,6 +212,8 @@ A repository owner can name checks that every factory run must pass ([ADR 0023](
 
 A mandatory `npm test` needs installed dependencies, so use it with `FLOWLY_VERIFIER=sandbox` and `FLOWLY_VERIFIER_PREPARE=npm-ci`.
 
+Flowly's own policy makes `npm run check` mandatory, and the `factory` job in `event-router.yml` uses the sandbox verifier with `npm-ci` preparation ([ADR 0027](./docs/adr/0027-flowly-owner-checks-in-sandbox.md)). To run a clone's mandatory checks the same way, without a model or token, run `FLOWLY_VERIFIER=sandbox FLOWLY_VERIFIER_PREPARE=npm-ci npx tsx scripts/verify-owner-checks.ts <clone> <base-ref>`. The CI `owner-checks` job does this for every pull request.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.
@@ -397,7 +399,7 @@ Flowly keeps model decisions separate from trusted mutation code:
 - files, symlinks, dependencies, generated output, and oversized reads are bounded or skipped;
 - factory implementation runs in an isolated clone with no network access;
 - trusted adapters control Git and GitHub mutations;
-- verification runs have timeouts, bounded output, and command limits;
+- verification runs have timeouts, bounded output (64 KB per stream; a longer stream keeps its start and its end, where test runners print failures), and command limits;
 - factory branches must be `factory/*`;
 - independent review receives the issue, acceptance criteria, diff, and verification results, not implementer scratch data; and
 - draft publication has no approval or merge path.

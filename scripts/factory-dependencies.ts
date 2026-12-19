@@ -10,7 +10,6 @@ import path from 'node:path';
 import process from 'node:process';
 import { createAgentFactoryImplementer } from '../factory/agent-implementer.ts';
 import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
-import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
 import { parseFactoryCapabilityPolicy } from '../factory/capabilities.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
@@ -25,11 +24,11 @@ import {
   createGitHubFactoryPullRequestClient,
 } from '../factory/publisher.ts';
 import type { FactoryPipelineDependencies } from '../factory/run.ts';
-import { createSandboxFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
+import { createNativeFactoryVerifier } from '../factory/sandbox-verifier.ts';
 import type { FactoryExecutorDependencies } from '../factory/smolvm-factory.ts';
 import { readPinnedCheckPolicy } from '../factory/trusted-checks.ts';
 import type { FactoryManualConfirmation } from '../factory/types.ts';
-import { FactoryVerificationRunner } from '../factory/verification.ts';
+import { meterModelCall, type FactoryUsageSink } from '../factory/usage.ts';
 import {
   FactoryWorkspaceManager,
   type FactoryWorkspaceManagerOptions,
@@ -52,6 +51,8 @@ export async function createFactoryDependencies(
     /** The owner/repo the caller already checked; it names the workspace root and lifecycle records. */
     repository: string;
     workspaceEvents?: FactoryWorkspaceManagerOptions['events'];
+    /** Records classifier, planner, and reviewer model usage in the run (ADR 0026). */
+    usageSink?: FactoryUsageSink;
   },
 ) {
   const repositoryPath = env.REPOSITORY_PATH ?? process.cwd();
@@ -63,8 +64,11 @@ export async function createFactoryDependencies(
     env.REPO_ASSISTANT_MODEL ??
     'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free';
   const modelCall = createFactoryModelCall(model, env);
+  const { usageSink } = options;
+  const stageCall = (stage: 'classifier' | 'planner' | 'reviewer') =>
+    usageSink ? meterModelCall(modelCall, { stage, model, sink: usageSink }) : modelCall;
   const repository = await createRepositoryReader(repositoryPath);
-  const review = createModelFactoryReview(modelCall);
+  const review = createModelFactoryReview(stageCall('reviewer'));
   const gitAdapter = new FactoryGitAdapter({
     sourceRepository: repositoryPath,
     workspaceRoot,
@@ -82,8 +86,8 @@ export async function createFactoryDependencies(
   await git.collectGarbage();
 
   const stages: FactoryStageDependencies = {
-    classifier: createModelFactoryClassifier(modelCall),
-    planner: createModelFactoryPlanner(modelCall, repository),
+    classifier: createModelFactoryClassifier(stageCall('classifier')),
+    planner: createModelFactoryPlanner(stageCall('planner'), repository),
     reviewer: review.reviewer,
     readDiff: async (current) => {
       if (!current.branch || !current.implementation) {
@@ -119,11 +123,7 @@ export async function createFactoryDependencies(
     progress: createIssueCommentProgress(options.client),
     git,
     implementer: createAgentFactoryImplementer(model),
-    verifier: verifyInCandidateCopy(
-      parseFactoryVerifier(env) === 'sandbox'
-        ? createSandboxFactoryVerifier(env)
-        : new FactoryVerificationRunner(),
-    ),
+    verifier: createNativeFactoryVerifier(env),
     learning: createRepositoryLearningFromEnv(env, options.client, repositoryPath),
     publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(options.client)),
   });

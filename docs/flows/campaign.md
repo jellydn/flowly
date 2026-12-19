@@ -92,7 +92,8 @@ npm run campaign -- run typescript-api-migration
   first merged batch closes the campaign issue. Progress comments from all
   batches go to that issue too.
 - **Batch runs live in the campaign file.** `npm run factory -- runs show` does
-  not see them; use `campaign inspect`.
+  not see them; use `campaign inspect`. Batch runs record no model usage or cost
+  events, so `npm run factory -- metrics` does not count them.
 - **The inventory comes from the working tree** of `REPOSITORY_PATH`, while
   batches run on a fresh clone of `origin/main`. Keep the checkout clean and
   current. The listing skips symlinks, dependency and build folders, and files

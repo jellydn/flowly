@@ -78,7 +78,8 @@ could drift from it on a security boundary.
   campaign issue.
 - Batch runs are not in the factory run stores, so `npm run factory -- runs`
   does not list them; `campaign inspect` does.
-- Workspace lifecycle events are not recorded for campaign batches, because
-  there is no run store when the wiring is built.
+- Workspace lifecycle events and model usage and cost events
+  ([ADR 0026](./0026-factory-usage-and-cost-events.md)) are not recorded for
+  campaign batches, because there is no run store when the wiring is built.
 - The command is tested with deterministic fakes only. No campaign has run
   against a live repository.
