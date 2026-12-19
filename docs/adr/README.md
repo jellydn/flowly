@@ -32,6 +32,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0022](./0022-runs-explain-autonomy-audit.md)     | `runs explain` reads the stored autonomy audit                | Accepted |
 | [0023](./0023-trusted-candidate-checks.md)        | Trusted checks for the exact candidate                        | Accepted |
 | [0024](./0024-factory-repair-loop.md)             | Bounded review-and-repair loop inside one factory run         | Accepted |
+| [0025](./0025-factory-outcome-metrics.md)         | Factory outcome metrics command                               | Proposed |
 
 ## Codebase map
 
@@ -54,7 +55,7 @@ documentation systems stay consistent.
 ## Creating a new ADR
 
 ```bash
-cp docs/adr/template.md docs/adr/0025-your-title.md
+cp docs/adr/template.md docs/adr/0026-your-title.md
 # fill in Context / Decision / Consequences, then add it to the index
 # and cross-link it from .planning/codebase/ARCHITECTURE.md
 ```

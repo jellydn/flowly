@@ -55,6 +55,30 @@ export type GitHubCommitStatus = {
   state: 'success' | 'pending' | 'failure' | 'error';
 };
 
+/** The PR fields outcome accounting reads (ADR 0025). */
+export type GitHubPullRequestSummary = {
+  number: number;
+  title: string;
+  body: string | null;
+  head: { sha: string };
+  merged_at: string | null;
+  merge_commit_sha: string | null;
+};
+
+export type GitHubPullRequestReview = {
+  state: string;
+  commit_id: string | null;
+  submitted_at?: string | null;
+  user: { login: string; type?: string } | null;
+};
+
+export type GitHubIssueSummary = {
+  number: number;
+  title: string;
+  body: string | null;
+  created_at: string;
+};
+
 /** A GitHub issue (PR) comment as returned by the REST API. */
 export type IssueComment = {
   id: number;
@@ -256,6 +280,45 @@ export class GitHubClient {
       `/repos/${this.owner}/${this.repo}/commits/${encodeURIComponent(sha)}/status?per_page=100`,
     );
     return result.statuses;
+  }
+
+  /** GET /repos/{owner}/{repo}/pulls?state=all — newest first, at most `maxPages` pages. */
+  async listPullRequests(maxPages = 30): Promise<GitHubPullRequestSummary[]> {
+    return this.listPages(`/repos/${this.owner}/${this.repo}/pulls`, maxPages, {
+      state: 'all',
+      sort: 'created',
+      direction: 'desc',
+    });
+  }
+
+  /** GET /repos/{owner}/{repo}/pulls/{prNumber}/reviews */
+  async listPullRequestReviews(prNumber: number): Promise<GitHubPullRequestReview[]> {
+    return this.listPages(`/repos/${this.owner}/${this.repo}/pulls/${prNumber}/reviews`, 10);
+  }
+
+  /** GET /repos/{owner}/{repo}/issues?labels={label}&state=all — issues only, not PRs. */
+  async listIssuesWithLabel(label: string): Promise<GitHubIssueSummary[]> {
+    const items = await this.listPages<GitHubIssueSummary & { pull_request?: unknown }>(
+      `/repos/${this.owner}/${this.repo}/issues`,
+      10,
+      { state: 'all', labels: label },
+    );
+    return items.filter((item) => !item.pull_request);
+  }
+
+  private async listPages<T>(
+    path: string,
+    maxPages: number,
+    query: Record<string, string> = {},
+  ): Promise<T[]> {
+    const all: T[] = [];
+    for (let page = 1; page <= maxPages; page += 1) {
+      const params = new URLSearchParams({ ...query, per_page: '100', page: String(page) });
+      const batch = await this.requestJson<T[]>('GET', `${path}?${params.toString()}`);
+      all.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return all;
   }
 
   private async requestJson<T>(
