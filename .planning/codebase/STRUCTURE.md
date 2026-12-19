@@ -14,6 +14,7 @@ flowly/
 ├── review/            # PR review tools, schema, filters, limits, state
 ├── factory/           # Gated runs, capabilities, workspaces, events, and campaigns
 ├── github/            # Trusted GitHub client/adapter + event router
+├── sentry/            # Sentry webhook intake that writes GitHub issues (ADR 0033)
 ├── index/             # TF-IDF and relationship repository indexes
 ├── memory/            # Repository-instinct schema, evidence engine, stores, and stage context
 ├── projects/          # Operator-owned local project registry and project-scoped state paths
@@ -23,7 +24,7 @@ flowly/
 ├── demo/              # Feature-oriented runnable examples
 ├── docs/              # Hand-maintained docs page + ADRs
 ├── skills/            # Flue skills (analyzing-repositories)
-├── tests/             # Node test-runner tests (64 files + helpers)
+├── tests/             # Node test-runner tests (65 files + helpers)
 ├── .planning/         # Codebase map + internal planning docs
 ├── .github/workflows/ # CI + event-router/review/factory workflow + examples
 ├── sandbox.ts         # Empty toolset replacing default FS/shell tools
@@ -82,6 +83,12 @@ flowly/
 - Contains: `client.ts`, `adapter.ts`, `events/` (types, config, payloads, router, dedupe, logger, index)
 - Key files: `adapter.ts` (trusted publisher), `events/config.ts`, `events/router.ts`
 
+**`sentry/`:**
+
+- Purpose: Sentry intake — verified webhook to one GitHub issue per Sentry issue, never a factory run
+- Contains: `intake.ts`, `report.ts`
+- Key files: `intake.ts` (signature check, create/update/reopen through a narrow GitHub port), `report.ts` (allow-listed fields, scrub, template)
+
 **`index/`:**
 
 - Purpose: Repository-local indexes for semantic retrieval and explicit relationships
@@ -121,7 +128,7 @@ flowly/
 **`tests/`:**
 
 - Purpose: All automated tests (single directory, not co-located)
-- Contains: 64 `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests)
+- Contains: 65 `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests) + `fixtures/sentry/` (recorded Sentry webhook payloads)
 - Key files: `helpers.ts`, `event-router.test.ts`, `bench-runner.test.ts`
 
 ## Key File Locations
@@ -141,7 +148,7 @@ flowly/
 - `scripts/project.ts`: operator CLI to register, list, show and adopt legacy state for local projects
 - `projects/registry.ts`: `FLOWLY_PROJECT` resolution, root/cwd validation and project-scoped state paths
 - `eval/repository/scenarios.ts`: deterministic repository-evaluation entrypoint
-- `app.ts`: Flue route map
+- `app.ts`: Flue route map and `POST /webhooks/sentry`
 
 **Configuration:**
 

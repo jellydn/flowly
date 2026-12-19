@@ -37,7 +37,7 @@ npx tsx --test tests/factory-{capabilities,workspace,events,safety}.test.ts
 ```
 tests/
 ├── helpers.ts                  # fixture builder + tool invocation
-├── *.test.ts                   # 64 test files
+├── *.test.ts                   # 65 test files
 ```
 
 ## Test Structure
@@ -98,7 +98,7 @@ export async function createSampleRepo(): Promise<string> {
 
 **Location:**
 
-- `tests/helpers.ts` (programmatic fixture); `eval/fixtures/sample-repo/` (bundled on-disk fixture used by eval/demo)
+- `tests/helpers.ts` (programmatic fixture); `eval/fixtures/sample-repo/` (bundled on-disk fixture used by eval/demo); `tests/fixtures/sentry/` (recorded Sentry webhook payloads with personal data, replayed with a fake GitHub client)
 
 ## Coverage
 

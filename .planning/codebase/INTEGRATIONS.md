@@ -18,6 +18,11 @@
 - SDK/Client: fetch-based, no official SDK
 - Auth: `GITHUB_TOKEN`
 
+**Sentry (inbound webhook):**
+
+- `POST /webhooks/sentry` (`app.ts`, `sentry/intake.ts`) receives `issue` and `event_alert` webhooks and writes one GitHub issue per Sentry issue (ADR 0033); no Sentry API client
+- Auth: HMAC-SHA256 `Sentry-Hook-Signature` with `SENTRY_CLIENT_SECRET`
+
 ## Data Storage
 
 **Databases:**
@@ -45,7 +50,7 @@
 
 **Error Tracking:**
 
-- None (no Sentry/DataDog)
+- None. Flowly does not report its own errors to Sentry; it only receives Sentry webhooks for the repositories it serves (ADR 0033)
 
 **Logs:**
 

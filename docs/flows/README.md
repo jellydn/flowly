@@ -18,20 +18,20 @@ stops. A flow marked "gap" is a design, not a feature. Do not expect it to run.
  issues            │    (the one intake)                     (plan, implement,
                    │                                          check, review)
  Sentry error ─────┤
- (via GitHub issue)│
+ (Sentry intake)   │
                    │
  Local checkout ───┘  (questions work; local runs stop before push)
 ```
 
 ## Choose a flow
 
-| You start with                                 | Flow                                      | Status today                                                                                        |
-| ---------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A repository that has never used Flowly        | [New project](./new-project.md)           | Works with setup. Greenfield (empty) repositories need a skeleton first.                            |
-| Open GitHub issues                             | [GitHub issues](./github-issues.md)       | Works with setup. The checked-in workflow stops at a plan until you add an autonomy policy.         |
-| Sentry error reports                           | [Sentry errors](./sentry-errors.md)       | Gap in Flowly. Works only through Sentry's own "create GitHub issue" feature, then the issues flow. |
-| A checkout on your own machine                 | [Local checkout](./local-checkout.md)     | Questions work. Local factory runs stop before push, so they make no draft PR.                      |
-| Other sources (PRs, CI failures, Linear, bulk) | [Other entry points](#other-entry-points) | PR review works. The others are gaps.                                                               |
+| You start with                                 | Flow                                      | Status today                                                                                           |
+| ---------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A repository that has never used Flowly        | [New project](./new-project.md)           | Works with setup. Greenfield (empty) repositories need a skeleton first.                               |
+| Open GitHub issues                             | [GitHub issues](./github-issues.md)       | Works with setup. The checked-in workflow stops at a plan until you add an autonomy policy.            |
+| Sentry error reports                           | [Sentry errors](./sentry-errors.md)       | Works with setup. You host the Sentry intake; it writes a `sentry` issue, and a person adds `factory`. |
+| A checkout on your own machine                 | [Local checkout](./local-checkout.md)     | Questions work. Local factory runs stop before push, so they make no draft PR.                         |
+| Other sources (PRs, CI failures, Linear, bulk) | [Other entry points](#other-entry-points) | PR review works. The others are gaps.                                                                  |
 
 ## What "verified draft PR" means
 
