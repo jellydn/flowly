@@ -111,8 +111,9 @@ Approved by the owner on 2026-12-19. #183 reports the pilot against them.
 - **Journal keys (#179, PR #225).** The run/effect journal keeps one entry per
   effect kind. Before #193 (repair) or #229 (retry) pushes a second commit or
   opens a second attempt, it must extend that key, for example with the
-  attempt or round number. #216 stays open: Actions still relies on the
-  one-writer concurrency group.
+  attempt or round number. The owner closes #216 when #225 merges. On
+  Actions, the GitHub comment store still needs one job per issue, which the
+  `factory` concurrency group provides.
 - **Security failures need a human reset (#223).** The 10-run window does not
   apply to `security-failure`; the owner resets it on purpose.
 - **Defect undercount.** The defect rate depends on people labeling
