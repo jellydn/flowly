@@ -1,5 +1,6 @@
 import type { FactoryCapabilityAudit } from './capabilities.ts';
 import type { FactoryRunEvent } from './events.ts';
+import type { GitHubCheckObservation } from './github-checks.ts';
 import type { CheckEvidence } from './trusted-checks.ts';
 
 /** Explicit, serializable state exchanged by the isolated factory stages. */
@@ -61,6 +62,8 @@ export type ImplementationResult = {
   costUsd?: number;
   /** The first failed check with the tail of its output, for a repair round (ADR 0024). */
   failedCheck?: FactoryFailedCheck;
+  /** The configured GitHub checks on the draft PR head of this candidate (ADR 0029). */
+  githubChecks?: GitHubCheckObservation;
 };
 
 export type FactoryFailedCheck = { command: string; exitCode: number; output: string };

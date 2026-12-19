@@ -42,6 +42,19 @@ export type GitHubPullRequest = {
   body?: string | null;
 };
 
+/** A check run on a commit, as returned by the Checks API. */
+export type GitHubCheckRun = {
+  name: string;
+  status: 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending';
+  conclusion: string | null;
+};
+
+/** A commit status (the older Statuses API), as returned by the combined status. */
+export type GitHubCommitStatus = {
+  context: string;
+  state: 'success' | 'pending' | 'failure' | 'error';
+};
+
 /** A GitHub issue (PR) comment as returned by the REST API. */
 export type IssueComment = {
   id: number;
@@ -225,6 +238,24 @@ export class GitHubClient {
       'GET',
       `/repos/${this.owner}/${this.repo}/pulls?${query.toString()}`,
     );
+  }
+
+  /** GET /repos/{owner}/{repo}/commits/{sha}/check-runs — the latest run of each check. */
+  async listCheckRuns(sha: string): Promise<GitHubCheckRun[]> {
+    const result = await this.requestJson<{ check_runs: GitHubCheckRun[] }>(
+      'GET',
+      `/repos/${this.owner}/${this.repo}/commits/${encodeURIComponent(sha)}/check-runs?filter=latest&per_page=100`,
+    );
+    return result.check_runs;
+  }
+
+  /** GET /repos/{owner}/{repo}/commits/{sha}/status — the latest commit status per context. */
+  async listCommitStatuses(sha: string): Promise<GitHubCommitStatus[]> {
+    const result = await this.requestJson<{ statuses: GitHubCommitStatus[] }>(
+      'GET',
+      `/repos/${this.owner}/${this.repo}/commits/${encodeURIComponent(sha)}/status?per_page=100`,
+    );
+    return result.statuses;
   }
 
   private async requestJson<T>(

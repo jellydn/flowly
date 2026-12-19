@@ -11,6 +11,11 @@ import { explainFactoryRun } from '../factory/events.ts';
 import { MemoryFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
 import type { CheckEvidence } from '../factory/trusted-checks.ts';
 import type { FactoryRun } from '../factory/types.ts';
+import {
+  githubCheckStates,
+  type FactoryGitHubChecksClient,
+  type GitHubCheckState,
+} from '../factory/github-checks.ts';
 
 const DIFF = [
   'diff --git a/factory/orchestrator.ts b/factory/orchestrator.ts',
@@ -302,6 +307,211 @@ describe('runIndependentReviewAndPublish', () => {
     assert.match(result.review?.unresolvedFindings.join('\n') ?? '', /package\.json.*human/);
   });
 });
+
+describe('GitHub checks on the draft PR head (ADR 0029)', () => {
+  const MOVED = 'c'.repeat(40);
+  const github = { checks: ['check', 'lint'], timeoutMinutes: 1 };
+
+  async function publishWithChecks(polls: Poll[]) {
+    const { orchestrator, run } = await verifyingRun(undefined, { github });
+    const checks = fakeChecks(polls);
+    const progress: string[] = [];
+    const result = await runIndependentReviewAndPublish(run, {
+      orchestrator,
+      publisher: new FactoryDraftPrPublisher(fakeClient([])),
+      readDiff: async () => DIFF,
+      reviewer: {
+        async review() {
+          return { summary: 'Ready.', verdict: 'COMMENT', findings: [] };
+        },
+      },
+      judgmentsFrom: (evidence) =>
+        evidence.acceptanceCriteria.map(({ description }) => ({
+          description,
+          satisfied: true,
+          evidence: 'Present in the diff.',
+        })),
+      progress: {
+        async publish(_task, body) {
+          progress.push(body);
+        },
+      },
+      githubChecks: checks.options,
+    });
+    return { result, checks, progress };
+  }
+
+  test('pass: completes only after every configured check passed on the candidate', async () => {
+    const { result, checks } = await publishWithChecks([
+      { states: [{ name: 'check', state: 'pending' }] },
+      {
+        states: [
+          { name: 'check', state: 'success' },
+          { name: 'lint', state: 'success' },
+          { name: 'optional', state: 'failure' },
+        ],
+      },
+    ]);
+
+    assert.equal(result.state, 'completed');
+    assert.equal(result.implementation?.githubChecks?.outcome, 'pass');
+    assert.equal(result.implementation?.githubChecks?.headSha, CANDIDATE);
+    assert.deepEqual(checks.reads, [`checks:${CANDIDATE}`, 'head:110', `checks:${CANDIDATE}`, 'head:110']);
+    assert.match(result.events!.at(-1)!.summary, /GitHub checks passed on aaaaaaaaaaaa/);
+  });
+
+  test('fail: a failed check stops the run with repair evidence, before the deadline', async () => {
+    const { result, checks, progress } = await publishWithChecks([
+      {
+        states: [
+          { name: 'check', state: 'failure' },
+          { name: 'lint', state: 'pending' },
+        ],
+      },
+    ]);
+
+    assert.equal(result.state, 'failed');
+    assert.equal(result.prNumber, 110);
+    assert.equal(result.failure, 'GitHub checks failed on aaaaaaaaaaaa of draft PR #110: check.');
+    assert.deepEqual(result.implementation?.failedCheck, {
+      command: 'GitHub check: check',
+      exitCode: 1,
+      output: 'check: failure\nlint: pending',
+    });
+    assert.deepEqual(result.autonomyEvents, ['verification-failure']);
+    assert.equal(checks.sleeps, 0);
+    assert.match(progress.at(-1) ?? '', /#110 is not ready for human review/);
+  });
+
+  test('missing: a check that never reports fails the run at the deadline', async () => {
+    const { result, checks } = await publishWithChecks([
+      { states: [{ name: 'check', state: 'success' }] },
+    ]);
+
+    assert.equal(result.state, 'failed');
+    assert.equal(result.implementation?.githubChecks?.outcome, 'missing');
+    assert.equal(result.failure, 'GitHub checks never reported on aaaaaaaaaaaa of draft PR #110: lint.');
+    // The wait is bounded: one minute in 30-second polls.
+    assert.deepEqual(checks.sleeps, 2);
+  });
+
+  test('timeout: a check that stays pending fails the run at the deadline', async () => {
+    const { result } = await publishWithChecks([
+      {
+        states: [
+          { name: 'check', state: 'success' },
+          { name: 'lint', state: 'pending' },
+        ],
+      },
+    ]);
+
+    assert.equal(result.state, 'failed');
+    assert.equal(result.implementation?.githubChecks?.outcome, 'timeout');
+    assert.match(result.failure ?? '', /did not finish in time .*: lint\.$/);
+  });
+
+  test('moved head: a push to the PR head invalidates the observation without a repair', async () => {
+    const { result } = await publishWithChecks([
+      { states: [{ name: 'check', state: 'pending' }] },
+      {
+        head: MOVED,
+        states: [
+          { name: 'check', state: 'success' },
+          { name: 'lint', state: 'success' },
+        ],
+      },
+    ]);
+
+    assert.equal(result.state, 'failed');
+    assert.equal(result.implementation?.githubChecks?.outcome, 'moved');
+    assert.equal(result.implementation?.githubChecks?.movedTo, MOVED);
+    assert.equal(result.implementation?.failedCheck, undefined);
+    assert.equal(result.autonomyEvents, undefined);
+    assert.match(result.failure ?? '', /moved from aaaaaaaaaaaa to cccccccccccc/);
+  });
+
+  test('a published run without a checks reader is not completed', async () => {
+    const { orchestrator, run } = await verifyingRun(undefined, { github });
+    const dependencies = {
+      orchestrator,
+      publisher: new FactoryDraftPrPublisher(fakeClient([])),
+      readDiff: async () => DIFF,
+      reviewer: {
+        async review() {
+          return { summary: 'Ready.', verdict: 'COMMENT' as const, findings: [] };
+        },
+      },
+      judgmentsFrom: () => [{ description: 'A run is persisted.', satisfied: true, evidence: 'Yes.' }],
+    };
+    await assert.rejects(
+      () => runIndependentReviewAndPublish(run, dependencies),
+      /no GitHub checks reader/,
+    );
+    await assert.rejects(() => orchestrator.complete(run.id), /not human-ready: GitHub checks were not observed/);
+    assert.equal((await orchestrator.get(run.id)).state, 'pr-created');
+  });
+
+  test('maps check runs and commit statuses the way required checks count them', () => {
+    assert.deepEqual(
+      githubCheckStates(
+        [
+          { name: 'a', status: 'completed', conclusion: 'skipped' },
+          { name: 'b', status: 'completed', conclusion: 'timed_out' },
+          { name: 'c', status: 'in_progress', conclusion: null },
+        ],
+        [
+          { context: 'd', state: 'error' },
+          { context: 'e', state: 'pending' },
+        ],
+      ),
+      [
+        { name: 'a', state: 'success' },
+        { name: 'b', state: 'failure' },
+        { name: 'c', state: 'pending' },
+        { name: 'd', state: 'failure' },
+        { name: 'e', state: 'pending' },
+      ],
+    );
+  });
+});
+
+type Poll = { head?: string; states: Array<{ name: string; state: GitHubCheckState }> };
+
+/**
+ * A read-only GitHub checks client on a fake clock. Each poll returns the next
+ * scripted result; the last one repeats until the deadline.
+ */
+function fakeChecks(polls: Poll[]) {
+  let time = 0;
+  let index = -1;
+  const reads: string[] = [];
+  const state = { sleeps: 0 };
+  const client: FactoryGitHubChecksClient = {
+    async checkStates(sha) {
+      reads.push(`checks:${sha}`);
+      index = Math.min(index + 1, polls.length - 1);
+      return polls[index]!.states;
+    },
+    async pullRequestHeadSha(prNumber) {
+      reads.push(`head:${prNumber}`);
+      return polls[index]!.head ?? CANDIDATE;
+    },
+  };
+  return {
+    reads,
+    get sleeps() {
+      return state.sleeps;
+    },
+    options: {
+      client,
+      now: () => time,
+      sleep: async (ms: number) => {
+        state.sleeps += 1;
+        time += ms;
+      },
+    },
+  };
+}
 
 /** A store whose process "dies" at a chosen moment: every later save throws. */
 class CrashingStore extends MemoryFactoryRunStore {

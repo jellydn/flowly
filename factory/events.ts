@@ -574,6 +574,8 @@ function stageEvents(
       return [failed(base, 'implementer', next.failure ?? 'Implementation failed.')];
     case 'reviewing->failed':
       return [failed(base, 'reviewer', next.failure ?? 'Review stopped the run.')];
+    case 'pr-created->failed':
+      return [failed(base, 'publisher', next.failure ?? 'GitHub checks stopped the run.')];
     case 'verifying->failed':
       if (!next.implementation?.commands.length) {
         return [failed(base, 'verifier', next.failure ?? 'Verification stopped.')];
@@ -613,7 +615,10 @@ function stageEvents(
           ...base,
           stage: 'run',
           type: 'run.completed',
-          summary: 'Factory run completed without merge or approval.',
+          summary:
+            next.implementation?.githubChecks?.outcome === 'pass'
+              ? `GitHub checks passed on ${next.implementation.githubChecks.headSha.slice(0, 12)}. Factory run completed without merge or approval.`
+              : 'Factory run completed without merge or approval.',
         },
       ];
     default:

@@ -1,0 +1,186 @@
+/**
+ * Read-only observation of the owner's configured GitHub checks on the exact
+ * head of a factory draft PR (ADR 0029). The run is human-ready only when
+ * every configured check passed on the candidate that Flowly pushed.
+ */
+
+import type { GitHubCheckRun, GitHubClient, GitHubCommitStatus } from '../github/client.ts';
+import type { FactoryFailedCheck, FactoryRun } from './types.ts';
+
+export type GitHubCheckState = 'success' | 'failure' | 'pending';
+
+/** One observation of the configured checks, bound to one PR and one head commit. */
+export type GitHubCheckObservation = {
+  prNumber: number;
+  /** The candidate commit that the checks were read for. */
+  headSha: string;
+  outcome: 'pass' | 'fail' | 'missing' | 'timeout' | 'moved';
+  checks: Array<{ name: string; state: GitHubCheckState | 'missing' }>;
+  observedAt: number;
+  /** The PR head that replaced the candidate, when `outcome` is `moved`. */
+  movedTo?: string;
+};
+
+/** The only GitHub calls the observer can make. Both are reads. */
+export type FactoryGitHubChecksClient = {
+  pullRequestHeadSha(prNumber: number): Promise<string>;
+  checkStates(sha: string): Promise<Array<{ name: string; state: GitHubCheckState }>>;
+};
+
+export type GitHubChecksObserverOptions = {
+  client: FactoryGitHubChecksClient;
+  /** Time between polls. Default 30 seconds. */
+  pollMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+const DEFAULT_POLL_MS = 30_000;
+
+/** Map the GitHub REST client onto the observer's read-only client. */
+export function createGitHubFactoryChecksClient(client: GitHubClient): FactoryGitHubChecksClient {
+  return {
+    async pullRequestHeadSha(prNumber) {
+      return (await client.getPr(prNumber)).head.sha;
+    },
+    async checkStates(sha) {
+      const [runs, statuses] = await Promise.all([
+        client.listCheckRuns(sha),
+        client.listCommitStatuses(sha),
+      ]);
+      return githubCheckStates(runs, statuses);
+    },
+  };
+}
+
+/**
+ * Check runs and commit statuses by name. GitHub treats a `neutral` or
+ * `skipped` conclusion as passing for a required check, so Flowly does too.
+ */
+export function githubCheckStates(
+  runs: GitHubCheckRun[],
+  statuses: GitHubCommitStatus[],
+): Array<{ name: string; state: GitHubCheckState }> {
+  return [
+    ...runs.map((run) => ({
+      name: run.name,
+      state:
+        run.status !== 'completed'
+          ? ('pending' as const)
+          : ['success', 'neutral', 'skipped'].includes(run.conclusion ?? '')
+            ? ('success' as const)
+            : ('failure' as const),
+    })),
+    ...statuses.map((status) => ({
+      name: status.context,
+      state:
+        status.state === 'success'
+          ? ('success' as const)
+          : status.state === 'pending'
+            ? ('pending' as const)
+            : ('failure' as const),
+    })),
+  ];
+}
+
+/**
+ * Poll until every required check passed or one failed on `headSha`, or until
+ * `timeoutMs` ends. Each poll reads the checks first and the PR head second,
+ * so a push that lands while the checks are read ends the observation as
+ * `moved`, and an earlier result never carries over to a new head.
+ */
+export async function observeGitHubChecks(
+  input: GitHubChecksObserverOptions & {
+    prNumber: number;
+    headSha: string;
+    required: string[];
+    timeoutMs: number;
+  },
+): Promise<GitHubCheckObservation> {
+  const now = input.now ?? Date.now;
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const deadline = now() + input.timeoutMs;
+  for (;;) {
+    const states = await input.client.checkStates(input.headSha);
+    const head = await input.client.pullRequestHeadSha(input.prNumber);
+    const checks = input.required.map((name) => ({ name, state: stateOf(name, states) }));
+    const observe = (
+      outcome: GitHubCheckObservation['outcome'],
+      movedTo?: string,
+    ): GitHubCheckObservation => ({
+      prNumber: input.prNumber,
+      headSha: input.headSha,
+      outcome,
+      checks,
+      observedAt: now(),
+      ...(movedTo ? { movedTo } : {}),
+    });
+    if (head !== input.headSha) return observe('moved', head);
+    if (checks.some((check) => check.state === 'failure')) return observe('fail');
+    if (checks.every((check) => check.state === 'success')) return observe('pass');
+    if (now() >= deadline) {
+      return observe(checks.some((check) => check.state === 'missing') ? 'missing' : 'timeout');
+    }
+    await sleep(Math.min(input.pollMs ?? DEFAULT_POLL_MS, deadline - now()));
+  }
+}
+
+/**
+ * Why the run cannot be human-ready on its GitHub checks, or undefined when
+ * it can. A run without configured GitHub checks is not blocked.
+ */
+export function githubChecksBlocker(run: FactoryRun): string | undefined {
+  const required = run.implementation?.evidence?.github?.checks ?? [];
+  if (!required.length) return undefined;
+  const candidate = run.implementation?.commitSha;
+  const observation = run.implementation?.githubChecks;
+  if (!observation) return `GitHub checks were not observed on candidate ${candidate}.`;
+  if (observation.headSha !== candidate || observation.prNumber !== run.prNumber) {
+    return `GitHub checks were observed on PR #${observation.prNumber} at ${observation.headSha}, not PR #${run.prNumber} at candidate ${candidate}.`;
+  }
+  return describeObservation(observation);
+}
+
+/** A short reason for a non-passing observation, or undefined on `pass`. */
+export function describeObservation(observation: GitHubCheckObservation): string | undefined {
+  const named = (state: string) =>
+    observation.checks
+      .filter((check) => check.state === state)
+      .map((check) => check.name)
+      .join(', ');
+  const at = `on ${observation.headSha.slice(0, 12)} of draft PR #${observation.prNumber}`;
+  switch (observation.outcome) {
+    case 'pass':
+      return undefined;
+    case 'fail':
+      return `GitHub checks failed ${at}: ${named('failure')}.`;
+    case 'missing':
+      return `GitHub checks never reported ${at}: ${named('missing')}.`;
+    case 'timeout':
+      return `GitHub checks did not finish in time ${at}: ${named('pending')}.`;
+    case 'moved':
+      return `The head of draft PR #${observation.prNumber} moved from ${observation.headSha.slice(0, 12)} to ${observation.movedTo?.slice(0, 12)}; the observation no longer applies.`;
+  }
+}
+
+/** Repair evidence for a failed, missing, or timed-out check (ADR 0024). */
+export function githubFailedCheck(observation: GitHubCheckObservation): FactoryFailedCheck {
+  const first = observation.checks.find((check) => check.state !== 'success');
+  return {
+    command: `GitHub check: ${first?.name ?? 'unknown'}`,
+    exitCode: 1,
+    output: observation.checks.map((check) => `${check.name}: ${check.state}`).join('\n'),
+  };
+}
+
+/** The worst state of the check runs and statuses that carry `name`. */
+function stateOf(
+  name: string,
+  states: Array<{ name: string; state: GitHubCheckState }>,
+): GitHubCheckState | 'missing' {
+  const matching = states.filter((state) => state.name === name).map((state) => state.state);
+  if (!matching.length) return 'missing';
+  if (matching.includes('failure')) return 'failure';
+  if (matching.includes('pending')) return 'pending';
+  return 'success';
+}
