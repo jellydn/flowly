@@ -27,18 +27,21 @@ executor recorded a base SHA, in `execution`.
 1. **Resolve the base branch once, at the entrypoint.** `resolveFactoryBaseBranch`
    in `factory/dispatch.ts` takes `FACTORY_BASE_BRANCH`, else
    `repository.default_branch` from the `issues.labeled` payload, else `main`.
-   It rejects a name that Git could read as an option or a revision range.
+   It accepts the names `git check-ref-format --branch` accepts and rejects a
+   name that Git could read as an option or a revision range.
 2. **One value feeds clone, diff, and PR.** `scripts/run-factory.ts` passes
    `origin/<branch>` as the pipeline `baseRef` and `<branch>` as the publisher's
-   `baseBranch`. The diff reads the base that the run recorded, and the resolved
-   ref only for older runs without one.
+   `baseBranch`. The diff and the draft PR read the base that the attempt
+   recorded, and the resolved value only for older runs without one. The
+   publisher refuses this run's draft when it targets another base.
 3. **The run records its base.** `ImplementationResult` gets optional `baseRef`
    and `baseSha`. `runControlledImplementation` copies them from the workspace
    that the lifecycle hydrated, for every executor. Earlier attempts keep their
    own values in `previousAttempts`.
-4. **The base rules of the workspace lifecycle do not change.** A moved base
-   still refuses a silent rehydrate, and a different base for the same attempt
-   still fails.
+4. **A moved base refuses a silent rehydrate**, on resume as before and now
+   also when an attempt reuses its clone. A different base for the same attempt
+   still fails. The run schema accepts only `origin/<branch>` and a Git SHA as
+   the recorded base, because a stored run is untrusted input.
 
 The clone copies the local branches of `REPOSITORY_PATH` as `origin/*`, so the
 base branch must exist there as a local branch. A GitHub Actions checkout of the
@@ -73,3 +76,8 @@ default branch has it.
   clone: the lifecycle refuses the new base for that attempt.
 - A base branch that is not a local branch of `REPOSITORY_PATH` fails at clone
   time with a Git error, not at configuration time.
+- The planner reads the owner check policy from the checkout, and verification
+  reads it at the pinned base. When `FACTORY_BASE_BRANCH` names a branch that is
+  not checked out, a plan can miss a mandatory check of the base. Verification
+  then fails the run before candidate code runs or anything is pushed. Check out
+  the base branch to avoid this.

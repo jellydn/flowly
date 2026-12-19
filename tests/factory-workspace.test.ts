@@ -114,6 +114,11 @@ describe('FactoryWorkspaceManager', () => {
         }),
       new RegExp(`base moved from ${SHA} to ${moved}; refusing silent rehydrate`),
     );
+    // Reusing the same attempt's clone checks the base too, so no stale base SHA is recorded.
+    await assert.rejects(
+      () => manager.createWorkspace('run-228', 'factory/228-base', 'origin/develop'),
+      /refusing silent rehydrate/,
+    );
   });
 
   test('concurrent allocation for the same attempt converges on one record', async () => {

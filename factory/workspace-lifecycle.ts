@@ -213,14 +213,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       current.baseRef,
     );
     await this.assertUsable(gitWorkspace, current);
-    if (current.baseSha) {
-      const sha = await this.git.resolveSha?.(gitWorkspace, current.baseRef);
-      if (sha && sha !== current.baseSha) {
-        throw new Error(
-          `Factory workspace ${id} base moved from ${current.baseSha} to ${sha}; refusing silent rehydrate.`,
-        );
-      }
-    }
+    await this.assertBaseUnmoved(gitWorkspace, current);
     if (current.headSha) {
       const headSha = await this.git.resolveSha?.(gitWorkspace, 'HEAD');
       if (headSha && headSha !== current.headSha) {
@@ -306,6 +299,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
           existing.baseRef,
         );
         await this.assertUsable(gitWorkspace, existing);
+        await this.assertBaseUnmoved(gitWorkspace, existing);
         // One versioned save checks the fence (above), raises it, and activates the clone.
         // A fence raised meanwhile makes it conflict, and the retry checks again.
         const next = await this.save({
@@ -522,6 +516,19 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
 
   private async touch(workspace: FactoryWorkspace): Promise<FactoryWorkspace> {
     return this.save({ ...workspace, lastUsedAt: this.now() });
+  }
+
+  private async assertBaseUnmoved(
+    gitWorkspace: FactoryGitWorkspace,
+    record: FactoryWorkspace,
+  ): Promise<void> {
+    if (!record.baseSha) return;
+    const sha = await this.git.resolveSha?.(gitWorkspace, record.baseRef);
+    if (sha && sha !== record.baseSha) {
+      throw new Error(
+        `Factory workspace ${record.id} base moved from ${record.baseSha} to ${sha}; refusing silent rehydrate.`,
+      );
+    }
   }
 
   private async save(workspace: FactoryWorkspace): Promise<FactoryWorkspace> {

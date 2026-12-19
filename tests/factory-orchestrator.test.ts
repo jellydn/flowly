@@ -268,6 +268,31 @@ describe('FactoryOrchestrator', () => {
     assert.throws(() =>
       parseFactoryRun({ ...recorded, execution: { ...recorded.execution, baseSha: 'HEAD' } }),
     );
+
+    // A stored run is untrusted input: the recorded base must stay origin/<branch> and a SHA.
+    const implementation = {
+      workspaceId: run.id,
+      baseRef: 'origin/release/2.x',
+      baseSha: 'b'.repeat(40),
+      commitSha: 'a'.repeat(40),
+      changedFiles: [],
+      commands: [],
+    };
+    assert.deepEqual(
+      parseFactoryRun({ ...recorded, implementation }).implementation,
+      implementation,
+    );
+    for (const tampered of [
+      { baseRef: 'origin/--upload-pack=evil' },
+      { baseRef: 'origin/main..HEAD' },
+      { baseRef: 'upstream/main' },
+      { baseSha: 'HEAD' },
+    ]) {
+      assert.throws(
+        () => parseFactoryRun({ ...recorded, implementation: { ...implementation, ...tampered } }),
+        JSON.stringify(tampered),
+      );
+    }
   });
 
   test('deduplicates issue deliveries and assigns only a factory-owned branch', async () => {
