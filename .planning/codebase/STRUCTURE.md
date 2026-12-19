@@ -73,7 +73,7 @@ flowly/
 **`factory/`:**
 
 - Purpose: Typed issue-to-PR state, trusted implementation/review/publication boundaries, autonomy policy, and multi-batch migration campaigns
-- Contains: `types.ts`, `schema.ts`, `store.ts`, `run-state-store.ts`, `sqlite-store.ts`, `orchestrator.ts`, `autonomy.ts`, `capabilities.ts`, `capability-guard.ts`, `workspace-lifecycle.ts`, `workspace-store.ts`, `events.ts`, `metrics.ts`, `campaign-types.ts`, `campaign-schema.ts`, `campaign-store.ts`, `campaign.ts`, `campaign-run.ts`, `intake.ts`, `plan.ts`, `run.ts`, `dispatch.ts`, `defaults.ts`, `model.ts`, `model-adapters.ts`, `agent-implementer.ts`, `candidate-copy.ts`, `git.ts`, `implementation.ts`, `verification.ts`, `sandbox-verifier.ts`, `trusted-checks.ts`, `execution.ts`, `smolvm.ts`, `smolvm-sandbox.ts`, `smolvm-verifier.ts`, `smolvm-implementer.ts`, `tree-import.ts`, `review.ts`, `publisher.ts`, `pipeline.ts`
+- Contains: `types.ts`, `schema.ts`, `store.ts`, `run-state-store.ts`, `sqlite-store.ts`, `orchestrator.ts`, `autonomy.ts`, `capabilities.ts`, `capability-guard.ts`, `workspace-lifecycle.ts`, `workspace-store.ts`, `events.ts`, `metrics.ts`, `usage.ts`, `campaign-types.ts`, `campaign-schema.ts`, `campaign-store.ts`, `campaign.ts`, `campaign-run.ts`, `intake.ts`, `plan.ts`, `run.ts`, `dispatch.ts`, `defaults.ts`, `model.ts`, `model-adapters.ts`, `agent-implementer.ts`, `candidate-copy.ts`, `git.ts`, `implementation.ts`, `verification.ts`, `sandbox-verifier.ts`, `trusted-checks.ts`, `execution.ts`, `smolvm.ts`, `smolvm-sandbox.ts`, `smolvm-verifier.ts`, `smolvm-implementer.ts`, `tree-import.ts`, `review.ts`, `publisher.ts`, `pipeline.ts`
 - Key files: `orchestrator.ts` (monotonic transitions + atomic event append), `autonomy.ts` (evidence-based gates), `capabilities.ts` and `capability-guard.ts` (least-capability manifests), `workspace-lifecycle.ts` and `workspace-store.ts` (run-owned workspace persistence/GC), `events.ts` (append-only events and projections), `run.ts` (pipeline), `git.ts` (trusted Git mutation), `campaign.ts` and `campaign-run.ts` (approved migration batches)
 
 **`github/`:**
@@ -164,6 +164,7 @@ flowly/
 - `factory/workspace-lifecycle.ts`: allocation, resume checks, retention, and GC
 - `factory/events.ts`: append-only run events, projections, and explanations
 - `factory/metrics.ts`: pure outcome accounting for the five milestone measures
+- `factory/usage.ts`: per-call model usage, cost source, and executor compute events
 - `factory/campaign.ts`: migration inventory, ordering, batching, and plan approval
 - `factory/campaign-run.ts`: resumable batch execution through the factory pipeline
 - `factory/git.ts`: trusted factory Git mutation boundary
