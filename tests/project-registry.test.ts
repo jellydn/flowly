@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -143,6 +152,32 @@ describe('project registry', () => {
     assert.equal((await storeFor(a).load())?.repositoryId, 'legacy/CANARYLEGACY');
     assert.equal(await storeFor(b).load(), null);
     assert.throws(() => adoptLegacyState(home, a.id, 'memory', legacy), /already has memory/);
+  });
+
+  test('legacy eval results are adopted as a whole folder, never merged', async () => {
+    const legacy = path.join(base, 'legacy-results');
+    await mkdir(path.join(legacy, 'capstone'), { recursive: true });
+    await writeFile(path.join(legacy, 'capstone', 'legacy-run.json'), '{"canary":"CANARYRESULTS"}');
+    const fresh = registerProject(home, await createProject('fresh', 'CANARYFRESH', false));
+
+    const target = adoptLegacyState(home, fresh.id, 'eval-results', legacy);
+    assert.equal(target, resolveProject(home, fresh.id).evalResultsDir);
+    assert.match(
+      await readFile(path.join(target, 'capstone', 'legacy-run.json'), 'utf8'),
+      /CANARYRESULTS/,
+    );
+    assert.deepEqual(await readdir(path.dirname(target)), ['eval-results']);
+
+    // Project a already has reports from the eval test; adopting must not merge into them.
+    const before = await readdir(path.join(resolveProject(home, a.id).evalResultsDir, 'capstone'));
+    assert.throws(
+      () => adoptLegacyState(home, a.id, 'eval-results', legacy),
+      /already has eval-results/,
+    );
+    assert.deepEqual(
+      await readdir(path.join(resolveProject(home, a.id).evalResultsDir, 'capstone')),
+      before,
+    );
   });
 });
 
