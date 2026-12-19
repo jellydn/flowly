@@ -7,51 +7,65 @@ The Flowly repository development environment has been successfully set up and v
 ## What Was Done
 
 ### 1. Environment Configuration
+
 - ✅ Created `.env` file from `.env.example`
 - ✅ Configured `REPOSITORY_PATH=.` (points to current workspace)
 - ✅ Enabled `REPO_ASSISTANT_DEBUG=true` for demonstration
 
 ### 2. Node.js Version Management
+
 - ✅ Installed mise version manager (2026.8.2)
 - ✅ Installed Node.js v22.19.0 (required for Flue framework TypeScript support)
 - ✅ Previous version (v22.14.0) was insufficient for the build process
 
 ### 3. Dependencies
+
 - ✅ Installed 230 npm packages successfully
 - ✅ All dependencies resolved without errors
 
 ### 4. Verification Steps
 
 #### TypeScript Type Checking
+
 ```bash
 npm run typecheck
 ```
+
 ✅ **Result:** All types checked successfully, no errors
 
 #### Test Suite
+
 ```bash
 npm test
 ```
-✅ **Result:** 
+
+✅ **Result:**
+
 - 424 tests passed
 - 73 test suites
 - 0 failures
 - Duration: ~6 seconds
 
 #### Build Process
+
 ```bash
 npm run build
 ```
+
 ✅ **Result:**
+
 - Vite build completed successfully
 - Output: `dist/app.mjs`, `dist/server.mjs`, `dist/node-server-B1ljg5-K.mjs`
 - Build time: ~105ms
 
 #### Full Check Suite
+
 ```bash
 npm run check
 ```
+
 ✅ **Result:** Complete validation passed
+
 - Typecheck: ✅ Pass
 - Tests: ✅ 424/424 passed
 - Build: ✅ Successful
@@ -60,20 +74,26 @@ npm run check
 ### 5. Application Demonstrations
 
 #### Capstone Demo
+
 ```bash
 npm run capstone:demo
 ```
+
 ✅ **Result:** Successful end-to-end demonstration
+
 - Repository indexing: 8 files, 8 chunks, 72 unique terms
 - RAG retrieval working
 - Tool execution pipeline functional
 - All 7 evaluation scenarios passed
 
 #### Capstone Evaluation Suite
+
 ```bash
 npm run capstone:eval
 ```
+
 ✅ **Result:** All scenarios passed
+
 - 7/7 scenarios passed
 - Citation accuracy: 7/7
 - Retrieval relevance: 7/7
@@ -123,10 +143,12 @@ npm run capstone:eval
 ## Next Steps
 
 To run the live agent with actual API queries:
+
 1. Add `OPENROUTER_API_KEY` to `.env`
 2. Run: `npm start -- -m "Your question here"`
 
 For deterministic testing and evaluation:
+
 - `npm run capstone:demo` - Full RAG demo
 - `npm run capstone:eval` - Evaluation suite
 - `npm test` - Test suite
