@@ -5,6 +5,7 @@
  */
 
 import type { GitHubCheckRun, GitHubClient, GitHubCommitStatus } from '../github/client.ts';
+import { isTransient } from '../reliability/retry.ts';
 import type { FactoryFailedCheck, FactoryRun } from './types.ts';
 
 export type GitHubCheckState = 'success' | 'failure' | 'pending';
@@ -100,9 +101,19 @@ export async function observeGitHubChecks(
   const now = input.now ?? Date.now;
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const deadline = now() + input.timeoutMs;
+  const poll = () => sleep(Math.min(input.pollMs ?? DEFAULT_POLL_MS, deadline - now()));
   for (;;) {
-    const states = await input.client.checkStates(input.headSha);
-    const head = await input.client.pullRequestHeadSha(input.prNumber);
+    let states: Array<{ name: string; state: GitHubCheckState }>;
+    let head: string;
+    try {
+      states = await input.client.checkStates(input.headSha);
+      head = await input.client.pullRequestHeadSha(input.prNumber);
+    } catch (error) {
+      // A rate limit or 5xx during a minutes-long wait should not end the run; the deadline still bounds it.
+      if (!isTransient(error) || now() >= deadline) throw error;
+      await poll();
+      continue;
+    }
     const checks = input.required.map((name) => ({ name, state: stateOf(name, states) }));
     const observe = (
       outcome: GitHubCheckObservation['outcome'],
@@ -121,7 +132,7 @@ export async function observeGitHubChecks(
     if (now() >= deadline) {
       return observe(checks.some((check) => check.state === 'missing') ? 'missing' : 'timeout');
     }
-    await sleep(Math.min(input.pollMs ?? DEFAULT_POLL_MS, deadline - now()));
+    await poll();
   }
 }
 

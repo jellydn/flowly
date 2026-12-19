@@ -212,14 +212,15 @@ A mandatory `npm test` needs installed dependencies, so use it with `FLOWLY_VERI
 
 To also wait for the repository's own GitHub checks on the draft PR, add a `github` block ([ADR 0029](./docs/adr/0029-github-checks-on-draft-pr-head.md)):
 
+> **Needs a GitHub App or personal access token.** GitHub does not start workflows for a PR that the Actions `GITHUB_TOKEN` opened, so with the default token the named checks never appear and every run ends as `missing`. Add this block only when the `factory` job publishes with an App or personal access token.
+
 ```json
 { "version": 1, "mandatory": ["npm test"], "github": { "checks": ["check"], "timeoutMinutes": 10 } }
 ```
 
-- After it opens the draft PR, Flowly reads the named check runs and commit statuses on the exact commit it pushed, every 30 seconds, until they pass, one fails, or `timeoutMinutes` (default 10, at most 60) ends. It only reads; it never merges, approves, or marks the PR ready for review.
+- After it opens the draft PR, Flowly reads the named check runs and commit statuses on the exact commit it pushed, every 30 seconds, until they pass, one fails, or `timeoutMinutes` (default 10, at most 60) ends. A rate limit or 5xx answer only skips that poll. It only reads; it never merges, approves, or marks the PR ready for review.
 - The run completes only when every named check passed. A failed, missing, or timed-out check fails the run and records which check; with a `repair` policy, the next repair round starts.
 - If someone pushes to the PR branch during the wait, the observation no longer applies and the run stops without a repair.
-- GitHub does not start workflows for a PR that the Actions `GITHUB_TOKEN` opened. Use this block only when the `factory` job publishes with a GitHub App or personal access token; otherwise the checks never appear.
 
 ## Run the factory in smolvm VMs (experimental)
 

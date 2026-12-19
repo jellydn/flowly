@@ -11,8 +11,10 @@ import { explainFactoryRun } from '../factory/events.ts';
 import { MemoryFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
 import type { CheckEvidence } from '../factory/trusted-checks.ts';
 import type { FactoryRun } from '../factory/types.ts';
+import { GitHubApiError } from '../github/client.ts';
 import {
   githubCheckStates,
+  observeGitHubChecks,
   type FactoryGitHubChecksClient,
   type GitHubCheckState,
 } from '../factory/github-checks.ts';
@@ -462,6 +464,44 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
       /not human-ready: GitHub checks were not observed/,
     );
     assert.equal((await orchestrator.get(run.id)).state, 'pr-created');
+  });
+
+  test('a transient GitHub error during the wait is retried; an auth error is not', async () => {
+    const pass = { states: [{ name: 'check', state: 'success' as const }] };
+    let time = 0;
+    let calls = 0;
+    const flaky: FactoryGitHubChecksClient = {
+      async checkStates() {
+        calls += 1;
+        if (calls === 1)
+          throw new GitHubApiError('GitHub API GET /check-runs failed with 503', 503, '');
+        return pass.states;
+      },
+      async pullRequestHeadSha() {
+        return CANDIDATE;
+      },
+    };
+    const options = {
+      prNumber: 110,
+      headSha: CANDIDATE,
+      required: ['check'],
+      timeoutMs: 60_000,
+      now: () => time,
+      sleep: async (ms: number) => {
+        time += ms;
+      },
+    };
+    const observed = await observeGitHubChecks({ ...options, client: flaky });
+    assert.equal(observed.outcome, 'pass');
+    assert.equal(calls, 2);
+
+    const unauthorized: FactoryGitHubChecksClient = {
+      ...flaky,
+      async checkStates() {
+        throw new GitHubApiError('GitHub API GET /check-runs failed with 401', 401, '');
+      },
+    };
+    await assert.rejects(() => observeGitHubChecks({ ...options, client: unauthorized }), /401/);
   });
 
   test('maps check runs and commit statuses the way required checks count them', () => {

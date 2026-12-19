@@ -45,7 +45,9 @@ so "ready" needs a definition that includes those checks.
    seconds until each named check passed or one failed on the candidate
    commit, or until the timeout. It reads the check runs and commit statuses
    for the candidate SHA, then the PR head. These are its only GitHub calls.
-   `success`, `neutral`, and `skipped` pass, as for a required check.
+   `success`, `neutral`, and `skipped` pass, as for a required check. A
+   transient read error (rate limit, 5xx, network timeout) skips that poll;
+   any other error, or a transient one after the timeout, stops the run.
 
 3. **Five outcomes, recorded on the candidate.** The observation is stored as
    `implementation.githubChecks` with the PR number, the candidate SHA, each
@@ -100,4 +102,5 @@ so "ready" needs a definition that includes those checks.
 - `npm run factory -- metrics` (ADR 0025) still ends "time from issue to PR"
   at the first published draft PR, not at `run.completed` after the checks
   pass. With GitHub checks configured, it reports a time that is too short.
-- The observer reads one page of 100 check runs and statuses per commit.
+- The observer reads at most 10 pages of 100 check runs and statuses per
+  commit.
