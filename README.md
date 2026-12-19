@@ -139,7 +139,7 @@ The workflow runs Flowly from its own directory and keeps the target checkout as
 
 Important limits:
 
-- the current production path uses `origin/main` as its factory base ref;
+- the factory base branch is `FACTORY_BASE_BRANCH`, else the repository's default branch from the event, and it must exist as a local branch of the target checkout ([ADR 0031](./docs/adr/0031-configurable-factory-base-branch.md));
 - Flowly does not install itself into the target repository;
 - Flowly does not provision toolchains or production credentials; and
 - Flowly never approves, merges, or deploys.
@@ -440,7 +440,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0025)
+  adr/          # architecture decision records (0001–0031)
 ```
 
 ## Development
