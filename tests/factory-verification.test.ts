@@ -13,6 +13,7 @@ import {
   parseFactoryVerifier,
   SandboxFactoryVerifier,
 } from '../factory/sandbox-verifier.ts';
+import { readPinnedCheckPolicy } from '../factory/trusted-checks.ts';
 import { FactoryVerificationRunner } from '../factory/verification.ts';
 
 const temporaryDirectories: string[] = [];
@@ -404,6 +405,40 @@ await new SandboxFactoryVerifier().run([${JSON.stringify(`${marker} & ${marker} 
       }
       await assert.rejects(() => assertLockedNpmTree(workspace), error);
     }
+  });
+});
+
+describe('readPinnedCheckPolicy', () => {
+  test('reads the owner policy from the pinned base, not from the candidate', async () => {
+    const repository = await temporaryWorkspace();
+    const git = (...args: string[]) => {
+      const result = spawnSync('git', ['-C', repository, ...args], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const writePolicy = async (policy: unknown) => {
+      await mkdir(path.join(repository, '.flowly'), { recursive: true });
+      await writeFile(path.join(repository, '.flowly/checks.json'), JSON.stringify(policy));
+      git('add', '.');
+      git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'policy');
+    };
+    git('init', '-q', '-b', 'main');
+    await writePolicy({ version: 1, mandatory: ['npm test'], definitions: ['package.json'] });
+    const baseSha = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'factory/1-candidate');
+    await writePolicy({ version: 1, mandatory: [] });
+    const workspace = { id: 'w', path: repository, branch: 'factory/1-candidate', baseRef: 'main' };
+
+    const policy = await readPinnedCheckPolicy(workspace);
+
+    assert.equal(policy.baseSha, baseSha);
+    assert.deepEqual(policy.mandatory, ['npm test']);
+    assert.deepEqual(policy.definitions, ['package.json']);
+    assert.match(policy.digest, /^sha256:[0-9a-f]{64}$/);
+
+    git('checkout', '-q', 'main');
+    await writePolicy({ version: 1, mandatory: ['npm test'], definitions: ['../outside'] });
+    await assert.rejects(readPinnedCheckPolicy(workspace), /definitions\.0: must be a path inside/);
   });
 });
 

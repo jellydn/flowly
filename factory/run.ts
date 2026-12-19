@@ -43,6 +43,7 @@ export type FactoryPipelineDependencies = {
   judgmentsFrom: IndependentReviewPipelineDependencies['judgmentsFrom'];
   baseRef?: string;
   commitMessage?: string;
+  checkPolicy?: ControlledImplementationDependencies['checkPolicy'];
   autonomyPolicy?: FactoryAutonomyPolicy;
   capabilityPolicy?: FactoryCapabilityPolicy;
   manualConfirmation?: FactoryManualConfirmation;
@@ -279,5 +280,6 @@ function implementationDependencies(
     verifier: dependencies.verifier,
     baseRef: dependencies.baseRef,
     commitMessage: dependencies.commitMessage,
+    checkPolicy: dependencies.checkPolicy,
   };
 }
