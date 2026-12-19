@@ -75,7 +75,13 @@ export function unpinnedCheckPolicy(): Promise<PinnedCheckPolicy> {
 }
 
 export function parseCheckPolicy(content: string, baseSha: string): PinnedCheckPolicy {
-  const result = v.safeParse(policySchema, JSON.parse(content) as unknown);
+  let json: unknown;
+  try {
+    json = JSON.parse(content);
+  } catch (error) {
+    throw new Error(`${CHECK_POLICY_PATH} at ${baseSha} is not JSON: ${(error as Error).message}`);
+  }
+  const result = v.safeParse(policySchema, json);
   if (!result.success) {
     const issue = result.issues[0];
     throw new Error(
