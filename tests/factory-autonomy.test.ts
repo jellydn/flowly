@@ -8,6 +8,7 @@ import {
 } from '../factory/autonomy.ts';
 import {
   FACTORY_AUTONOMY_LEVELS,
+  type FactoryAutonomyEvent,
   type FactoryAutonomyPolicy,
   type FactoryRun,
 } from '../factory/types.ts';
@@ -97,6 +98,71 @@ describe('factory autonomy policy', () => {
     );
     assert.equal(currentRun.effectiveLevel, 'implement-and-verify');
     assert.deepEqual(currentRun.evidence.events, ['review-failure']);
+  });
+
+  test('expires demotions after 10 runs, except security failures until the policy version changes', () => {
+    // Array order, issue numbers, and updatedAt all disagree with creation order.
+    const history = (
+      failedCreatedAt: number,
+      event: FactoryAutonomyEvent,
+      recordedPolicyVersion?: string,
+    ) =>
+      [6, 1, 9, 3, 11, 2, 8, 4, 10, 5, 7].map((createdAt) => {
+        const run = successfulRun(20 - createdAt);
+        run.updatedAt = 1_000 - createdAt;
+        run.events = [
+          {
+            runId: run.id,
+            sequence: 1,
+            stage: 'run',
+            type: 'run.started',
+            timestamp: createdAt,
+            attempt: 1,
+            summary: 'Factory run started.',
+            metadata: {},
+          },
+        ];
+        if (createdAt === failedCreatedAt) {
+          run.autonomyEvents = [event];
+          if (recordedPolicyVersion) {
+            run.autonomy = {
+              ...evaluateFactoryAutonomy(policy, []),
+              policyVersion: recordedPolicyVersion,
+            };
+          }
+        }
+        return run;
+      });
+
+    const expired = evaluateFactoryAutonomy(policy, history(1, 'review-failure'));
+    assert.equal(expired.effectiveLevel, 'publish-draft-pr');
+    assert.deepEqual(expired.evidence.events, []);
+    assert.equal(expired.evidence.runsConsidered, 11);
+    assert.match(
+      expired.explanation.join(' '),
+      /review-failure no longer demotes: it appears only in runs older than the last 10/,
+    );
+
+    const recent = evaluateFactoryAutonomy(policy, history(2, 'review-failure'));
+    assert.equal(recent.effectiveLevel, 'implement-and-verify');
+    assert.deepEqual(recent.evidence.events, ['review-failure']);
+
+    const security = history(1, 'security-failure', 'repo-policy-v1');
+    assert.equal(evaluateFactoryAutonomy(policy, security).effectiveLevel, 'plan-only');
+
+    const reset = evaluateFactoryAutonomy({ ...policy, version: 'repo-policy-v2' }, security);
+    assert.equal(reset.effectiveLevel, 'publish-draft-pr');
+    assert.deepEqual(reset.evidence.events, []);
+    assert.match(
+      reset.explanation.join(' '),
+      /security-failure no longer demotes: it was recorded under policy repo-policy-v1/,
+    );
+
+    const unrecorded = history(1, 'security-failure');
+    assert.equal(
+      evaluateFactoryAutonomy({ ...policy, version: 'repo-policy-v2' }, unrecorded).effectiveLevel,
+      'plan-only',
+    );
   });
 
   test('validates events and preserves gate decisions across idempotent demotion', () => {
