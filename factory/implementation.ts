@@ -292,7 +292,8 @@ async function resumeVerification(
     ]),
   ];
   // A new lease period starts here, and a heartbeat keeps it live while the
-  // commands run. No other store write happens during verifier.run.
+  // commands run. The only other store write during verifier.run is a metered
+  // verifier's usage event at its end; a renewal that loses that race is skipped.
   await dependencies.orchestrator.renewImplementationLease(verifying.id);
   const verification = await withLeaseHeartbeat(dependencies.orchestrator, verifying.id, () =>
     verifier.run(commands, workspace.path, {

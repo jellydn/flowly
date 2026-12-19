@@ -1,0 +1,184 @@
+/**
+ * Usage metering for factory stages (ADR 0026). Each model call and executor
+ * run becomes one `usage.recorded` event, written when the call ends, so a
+ * failed or cancelled stage keeps the usage it consumed.
+ */
+
+import { estimateCost } from '../eval/framework/metrics.ts';
+import {
+  PROVIDER_PRICING_VERSION,
+  pricingForProvider,
+  type ModelCallFn,
+  type ModelUsage,
+} from '../eval/framework/providers.ts';
+import type { FactoryStage } from './capabilities.ts';
+import type { FactoryEventLog, FactoryUsage } from './events.ts';
+import type { FactoryExecutor } from './execution.ts';
+import type { FactoryImplementer, FactoryVerifier } from './implementation.ts';
+import type { FactoryRunStore } from './store.ts';
+import type { FactoryTask } from './types.ts';
+
+/** Executor wall time. Kept apart from `usage` because no compute price exists yet. */
+export type FactoryCompute = { executor: FactoryExecutor; durationMs: number };
+
+export type FactoryUsageRecord = {
+  stage: FactoryStage;
+  outcome: 'completed' | 'failed' | 'cancelled';
+  usage?: FactoryUsage;
+  compute?: FactoryCompute;
+};
+
+export type FactoryUsageSink = (record: FactoryUsageRecord) => Promise<void>;
+
+type MeterOptions = { sink: FactoryUsageSink; now?: () => number };
+
+/**
+ * Convert one provider reply into usage. A provider-billed cost is
+ * `reported`; otherwise known tokens and registry pricing give an `estimated`
+ * cost with its pricing version; otherwise the cost is `unknown`, not zero.
+ */
+export function modelCallUsage(
+  model: string,
+  reported: ModelUsage | undefined,
+  durationMs?: number,
+): FactoryUsage {
+  const usage: FactoryUsage = { model, unknown: [] };
+  if (durationMs !== undefined) usage.durationMs = durationMs;
+  const { inputTokens, outputTokens, billedCostUsd } = reported ?? {};
+  if (inputTokens !== undefined) usage.inputTokens = inputTokens;
+  if (outputTokens !== undefined) usage.outputTokens = outputTokens;
+  if (inputTokens === undefined || outputTokens === undefined) usage.unknown.push('tokens');
+  const pricing = pricingForProvider(model.slice(0, model.indexOf('/')));
+  if (billedCostUsd !== undefined && Number.isFinite(billedCostUsd)) {
+    usage.cost = billedCostUsd;
+    usage.costSource = 'reported';
+  } else if (pricing && inputTokens !== undefined && outputTokens !== undefined) {
+    usage.cost = estimateCost(inputTokens, outputTokens, pricing);
+    usage.costSource = 'estimated';
+    usage.pricingVersion = PROVIDER_PRICING_VERSION;
+  } else {
+    usage.costSource = 'unknown';
+    usage.unknown.push('cost');
+  }
+  return usage;
+}
+
+/** Record the usage of every call through `call`, including calls that throw. */
+export function meterModelCall(
+  call: ModelCallFn,
+  options: MeterOptions & { stage: FactoryStage; model: string },
+): ModelCallFn {
+  return (prompt, signal) =>
+    measure(
+      options,
+      options.stage,
+      () => call(prompt, signal),
+      (result, durationMs) => ({ usage: modelCallUsage(options.model, result?.usage, durationMs) }),
+      signal,
+    );
+}
+
+/**
+ * Record executor time of each implementation attempt. The implementer agent
+ * runs in a subprocess that reports no tokens, so its model cost is unknown.
+ */
+export function meterImplementer(
+  implementer: FactoryImplementer,
+  options: MeterOptions & { model: string; executor: FactoryExecutor },
+): FactoryImplementer {
+  return {
+    implement: (input) =>
+      measure(
+        options,
+        'implementer',
+        () => implementer.implement(input),
+        (_result, durationMs) => ({
+          usage: { model: options.model, costSource: 'unknown', unknown: ['tokens', 'cost'] },
+          compute: { executor: options.executor, durationMs },
+        }),
+      ),
+    abandon: implementer.abandon && ((runId) => implementer.abandon!(runId)),
+  };
+}
+
+/** Record executor time of each verification run. Checks use no model. */
+export function meterVerifier(
+  verifier: FactoryVerifier,
+  options: MeterOptions & { executor: FactoryExecutor },
+): FactoryVerifier {
+  return {
+    run: (commands, workspacePath, runOptions) =>
+      measure(
+        options,
+        'verifier',
+        () => verifier.run(commands, workspacePath, runOptions),
+        (_result, durationMs) => ({ compute: { executor: options.executor, durationMs } }),
+      ),
+  };
+}
+
+/**
+ * Append usage records to the factory run of `task`, labeled with the run's
+ * current attempt. The event log retries on a concurrent run write.
+ */
+export function recordUsageInRun(
+  store: FactoryRunStore,
+  log: FactoryEventLog,
+  task: Pick<FactoryTask, 'repository' | 'issueNumber'>,
+  now: () => number = Date.now,
+): FactoryUsageSink {
+  return async (record) => {
+    const run = await store.findByIssue(task.repository, task.issueNumber);
+    if (!run) {
+      throw new Error(`No factory run for ${task.repository}#${task.issueNumber} to record usage.`);
+    }
+    const { stage, ...metadata } = record;
+    await log.append({
+      runId: run.id,
+      stage,
+      type: 'usage.recorded',
+      timestamp: now(),
+      attempt: Math.max(1, ...(run.events ?? []).map((event) => event.attempt)),
+      summary: usageSummary(record),
+      metadata,
+    });
+  };
+}
+
+async function measure<T>(
+  options: MeterOptions,
+  stage: FactoryStage,
+  work: () => Promise<T>,
+  describe: (
+    result: T | undefined,
+    durationMs: number,
+  ) => Pick<FactoryUsageRecord, 'usage' | 'compute'>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const now = options.now ?? Date.now;
+  const startedAt = now();
+  let result: T;
+  try {
+    result = await work();
+  } catch (error) {
+    const outcome = signal?.aborted ? 'cancelled' : 'failed';
+    // The stage error must reach the caller even when its usage cannot be recorded.
+    await options
+      .sink({ stage, outcome, ...describe(undefined, now() - startedAt) })
+      .catch(() => undefined);
+    throw error;
+  }
+  await options.sink({ stage, outcome: 'completed', ...describe(result, now() - startedAt) });
+  return result;
+}
+
+function usageSummary(record: FactoryUsageRecord): string {
+  const parts = [`${record.stage} ${record.outcome}`];
+  const usage = record.usage;
+  if (usage?.cost !== undefined) parts.push(`${usage.costSource} cost ${usage.cost} USD`);
+  else if (usage) parts.push('unknown cost');
+  if (record.compute) {
+    parts.push(`${record.compute.executor} compute ${record.compute.durationMs} ms`);
+  }
+  return `Usage: ${parts.join(', ')}.`;
+}
