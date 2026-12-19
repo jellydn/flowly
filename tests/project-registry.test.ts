@@ -142,7 +142,7 @@ describe('project registry', () => {
     adoptLegacyState(home, a.id, 'memory', legacy);
     assert.equal((await storeFor(a).load())?.repositoryId, 'legacy/CANARYLEGACY');
     assert.equal(await storeFor(b).load(), null);
-    assert.throws(() => adoptLegacyState(home, a.id, 'memory', legacy), /exist/i);
+    assert.throws(() => adoptLegacyState(home, a.id, 'memory', legacy), /already has memory/);
   });
 });
 

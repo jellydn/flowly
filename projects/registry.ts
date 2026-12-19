@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -130,6 +131,8 @@ export function adoptLegacyState(
 ): string {
   const project = resolveProject(home, id);
   const target = kind === 'eval-results' ? project.evalResultsDir : project.memoryStorePath;
+  // A merge into existing state could stop half-way on a name conflict.
+  if (existsSync(target)) throw new Error(`Project ${id} already has ${kind}; nothing was copied.`);
   mkdirSync(path.dirname(target), { recursive: true });
   cpSync(path.resolve(source), target, { recursive: true, force: false, errorOnExist: true });
   return target;
