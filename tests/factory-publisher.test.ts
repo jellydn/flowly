@@ -26,7 +26,9 @@ describe('FactoryDraftPrPublisher', () => {
     assert.equal(client.created[0]?.base, 'main');
     assert.match(client.created[0]?.title ?? '', /^\[factory\] Add factory pipeline$/);
     assert.match(client.created[0]?.body ?? '', /Closes #94/);
-    assert.match(client.created[0]?.body ?? '', /\[x\] A run is persisted/);
+    // The reviewer is satisfied, but no trusted evidence is mapped to the criterion (ADR 0030).
+    assert.match(client.created[0]?.body ?? '', /- \*\*unverified\*\* A run is persisted\./);
+    assert.match(client.created[0]?.body ?? '', /Verified completion: no\./);
     assert.match(client.created[0]?.body ?? '', /`npm test` → exit 0/);
     assert.match(client.created[0]?.body ?? '', /never auto-merges or auto-approves/);
     assert.equal(client.created[0]?.body.includes('workspaceId'), false);

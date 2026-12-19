@@ -34,10 +34,18 @@ const classificationSchema = v.object({
   missingInformation: v.array(v.string()),
 });
 
+// ADR 0030: the trusted evidence that can decide each criterion.
+const acceptanceCriterionSchema = v.object({
+  description: v.string(),
+  checks: v.optional(v.array(v.string())),
+  artifacts: v.optional(v.array(v.string())),
+  manualReview: v.optional(v.boolean()),
+});
+
 const implementationPlanSchema = v.object({
   summary: v.string(),
   steps: v.array(v.string()),
-  acceptanceCriteria: v.array(v.object({ description: v.string() })),
+  acceptanceCriteria: v.array(acceptanceCriterionSchema),
   verificationCommands: v.array(v.string()),
   relevantFiles: v.optional(v.array(v.string())),
   risks: v.optional(v.array(v.string())),
@@ -238,6 +246,18 @@ export const factoryRunSchema = v.object({
     ),
   ),
   repair: v.optional(repairRequestSchema),
+  criterionDecisions: v.optional(
+    v.array(
+      v.object({
+        criterion: v.string(),
+        candidateSha: v.pipe(v.string(), v.minLength(1)),
+        decision: v.picklist(['passed', 'failed'] as const),
+        by: v.pipe(v.string(), v.minLength(1)),
+        note: v.pipe(v.string(), v.minLength(1)),
+        decidedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      }),
+    ),
+  ),
   events: v.optional(v.array(factoryRunEventSchema)),
 });
 

@@ -5,6 +5,7 @@
  */
 
 import type { GitHubClient, GitHubPullRequest } from '../github/client.ts';
+import { criterionEvidence, summarizeCriteria } from './criterion-evidence.ts';
 import { assertFactoryBranch } from './git.ts';
 import { FactoryEffectConflictError } from './orchestrator.ts';
 import type { FactoryRun } from './types.ts';
@@ -134,10 +135,21 @@ export function renderFactoryPrBody(run: FactoryRun): string {
     throw new Error(`Factory run ${run.id} is missing review, implementation, or plan data.`);
   }
 
-  const criteria = run.review.acceptanceCriteria
-    .map((criterion) => {
-      const mark = criterion.satisfied ? 'x' : ' ';
-      return `- [${mark}] ${criterion.description} — ${criterion.evidence}`;
+  // Status comes from trusted evidence (ADR 0030); the reviewer's judgment is shown, not counted.
+  const judgments = run.review.acceptanceCriteria;
+  const evidence = criterionEvidence(run);
+  const criteria = evidence
+    .map((criterion, index) => {
+      const judgment = judgments[index];
+      return [
+        `- **${criterion.status}** ${criterion.description}`,
+        ...criterion.evidence.map((line) => `  - ${line}`),
+        ...(judgment
+          ? [
+              `  - Reviewer: ${judgment.satisfied ? 'satisfied' : 'not satisfied'}. ${judgment.evidence}`,
+            ]
+          : []),
+      ].join('\n');
     })
     .join('\n');
   const commands = run.implementation.commands
@@ -160,6 +172,8 @@ export function renderFactoryPrBody(run: FactoryRun): string {
     files || '- none',
     '',
     '## Acceptance criteria',
+    '',
+    summarizeCriteria(evidence),
     '',
     criteria || '- none',
     '',

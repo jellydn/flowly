@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { applyFactoryAutonomyEvent, decideFactoryAutonomyGate } from './autonomy.ts';
 import type { FactoryCapabilityAudit } from './capabilities.ts';
+import { criterionEvidence } from './criterion-evidence.ts';
 import { appendFactoryEvents, eventsForRunTransition } from './events.ts';
 import type { FactoryRunStore } from './store.ts';
 import {
@@ -603,6 +604,47 @@ export class FactoryOrchestrator {
     }
     if (run.state === 'pr-created') return run;
     return this.save({ ...run, review });
+  }
+
+  /**
+   * Record an audited operator decision on one acceptance criterion
+   * (ADR 0030). It binds to the current candidate, so a later candidate makes
+   * it stale. A person may fail any criterion or pass one that trusted
+   * evidence leaves unverified, but cannot pass over a failed check.
+   */
+  async decideCriterion(
+    id: string,
+    input: { number: number; decision: 'passed' | 'failed'; by: string; note: string },
+  ): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['reviewing', 'pr-created', 'completed'], []);
+    const candidateSha = run.implementation?.commitSha;
+    if (!candidateSha) throw new Error(`Factory run ${id} has no candidate to decide on.`);
+    const criterion = criterionEvidence(run).find((item) => item.number === input.number);
+    if (!criterion) {
+      throw new Error(`Factory run ${id} has no acceptance criterion ${input.number}.`);
+    }
+    const note = input.note.trim();
+    const by = input.by.trim();
+    if (!note || !by) throw new Error('A criterion decision needs a reviewer and a note.');
+    if (input.decision === 'passed' && criterion.status === 'failed') {
+      throw new Error(
+        `Acceptance criterion ${input.number} has failed trusted evidence; a manual decision cannot pass it.`,
+      );
+    }
+    return this.save({
+      ...run,
+      criterionDecisions: [
+        ...(run.criterionDecisions ?? []),
+        {
+          criterion: criterion.description,
+          candidateSha,
+          decision: input.decision,
+          by,
+          note,
+          decidedAt: this.now(),
+        },
+      ],
+    });
   }
 
   async recordDraftPr(id: string, prNumber: number): Promise<FactoryRun> {

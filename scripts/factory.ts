@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { compareEvents, explainFactoryRun, projectFactoryRun } from '../factory/events.ts';
@@ -10,8 +11,8 @@ import { factoryRunAttempt, type FactoryRun } from '../factory/types.ts';
 import { GitHubClient } from '../github/client.ts';
 
 const USAGE =
-  'Usage: npm run factory -- runs list | show <run-id> | timeline <run-id> | explain <run-id> | retry <run-id>';
-const [command, subcommand, runId] = process.argv.slice(2);
+  'Usage: npm run factory -- runs list | show <run-id> | timeline <run-id> | explain <run-id> | retry <run-id> | decide <run-id> <criterion-number> passed|failed --note <text>';
+const [command, subcommand, runId, ...rest] = process.argv.slice(2);
 const repository = process.env.GITHUB_REPOSITORY;
 if (!repository) throw new Error('GITHUB_REPOSITORY is required (owner/repo).');
 
@@ -44,10 +45,26 @@ async function main(): Promise<void> {
     return;
   }
   if (!runId) {
-    throw new Error('A run id is required for show, timeline, explain, and retry.');
+    throw new Error('A run id is required for show, timeline, explain, retry, and decide.');
+  }
+  if (subcommand === 'decide') {
+    const [number, decision, flag, ...note] = rest;
+    if ((decision !== 'passed' && decision !== 'failed') || flag !== '--note' || !note.length) {
+      throw new Error(USAGE);
+    }
+    const run = await updateRun(runId, (orchestrator) =>
+      orchestrator.decideCriterion(runId, {
+        number: Number(number),
+        decision,
+        by: process.env.GITHUB_ACTOR ?? userInfo().username,
+        note: note.join(' '),
+      }),
+    );
+    console.log(explainFactoryRun(run.events ?? []));
+    return;
   }
   if (subcommand === 'retry') {
-    const run = await retryRun(runId);
+    const run = await updateRun(runId, (orchestrator) => orchestrator.retry(runId));
     console.log(
       JSON.stringify(
         { runId: run.id, state: run.state, attempt: factoryRunAttempt(run), branch: run.branch },
@@ -113,28 +130,31 @@ async function loadRuns(id?: string): Promise<FactoryRun[]> {
 }
 
 /**
- * Starts the next attempt of a failed run in the same store the worker uses
- * (ADR 0021). In GitHub mode, run it only while no factory job runs for the
- * issue: the comment store is safe with one writer (ADR 0013).
+ * Changes a run in the same store the worker uses: a retry (ADR 0021) or a
+ * criterion decision (ADR 0030). In GitHub mode, run it only while no factory
+ * job runs for the issue: the comment store is safe with one writer (ADR 0013).
  */
-async function retryRun(id: string): Promise<FactoryRun> {
+async function updateRun(
+  id: string,
+  change: (orchestrator: FactoryOrchestrator) => Promise<FactoryRun>,
+): Promise<FactoryRun> {
   if (process.env.FACTORY_RUN_DB) {
     const journal = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
     try {
-      return await new FactoryOrchestrator(journal).retry(id);
+      return await change(new FactoryOrchestrator(journal));
     } finally {
       journal.close();
     }
   }
   if (process.env.FACTORY_RUN_STORE) {
     const store = new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE));
-    return new FactoryOrchestrator(store).retry(id);
+    return change(new FactoryOrchestrator(store));
   }
   const client = GitHubClient.fromEnv(process.env);
   const [run] = await githubRuns(client, id);
   if (!run) throw new Error(`Factory run ${id} does not exist.`);
   const store = createGitHubFactoryRunStore(client, run.task.issueNumber, botLogin());
-  return new FactoryOrchestrator(store).retry(id);
+  return change(new FactoryOrchestrator(store));
 }
 
 async function githubRuns(client: GitHubClient, id?: string): Promise<FactoryRun[]> {

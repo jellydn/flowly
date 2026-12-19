@@ -1,5 +1,11 @@
 import * as v from 'valibot';
 import { FACTORY_STAGES, type FactoryStage } from './capabilities.ts';
+import {
+  criteriaVerified,
+  criterionEvidence,
+  summarizeCriteria,
+  type CriterionEvidence,
+} from './criterion-evidence.ts';
 import type { FactoryRunStore } from './store.ts';
 import { factoryRunAttempt, sameFactoryEffect, type FactoryRun } from './types.ts';
 import type { FactoryWorkspaceEvent } from './workspace-lifecycle.ts';
@@ -164,6 +170,8 @@ export type FactoryRunProjection = {
     unresolvedFindings: string[];
   };
   publication?: { prNumber?: number; draft?: boolean; summary: string };
+  /** Acceptance-criterion evidence from the latest review, completion, or operator decision (ADR 0030). */
+  criteria?: CriterionEvidence[];
   /** Repair rounds in order (ADR 0024); `outcome` is unset while a round runs. */
   repairs: Array<{ round: number; reason?: string; outcome?: string }>;
   /** Remote effects; `uncertain` means the intent was journaled but no result was confirmed. */
@@ -201,6 +209,9 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     projection.attempts = Math.max(projection.attempts, event.attempt);
     mergeIdentifiers(projection, event.metadata);
     mergeUsage(projection.usage, event.metadata.usage);
+    if (Array.isArray(event.metadata.criteria)) {
+      projection.criteria = event.metadata.criteria.map(readCriterion);
+    }
     switch (event.type) {
       case 'run.started':
         projection.status = 'started';
@@ -279,6 +290,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
         projection.failure = undefined;
         projection.verification = undefined;
         projection.review = undefined;
+        projection.criteria = undefined;
         break;
       case 'repair.completed': {
         const round = projection.repairs.find((item) => item.round === event.metadata.round);
@@ -298,6 +310,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
         // A retry starts a new attempt: the failure of the earlier one is no longer current.
         projection.failure = undefined;
         projection.verification = undefined;
+        projection.criteria = undefined;
         break;
       default:
         if (event.type.startsWith('workspace.')) {
@@ -344,6 +357,16 @@ export function explainFactoryRun(events: FactoryRunEvent[]): string {
     for (const finding of projection.review.unresolvedFindings) {
       // Model-written text must not start a line that looks like a recorded gate or event.
       lines.push(`Review finding: ${finding.replace(/\s+/g, ' ')}`);
+    }
+  }
+  if (projection.criteria) {
+    lines.push(`Acceptance criteria: ${summarizeCriteria(projection.criteria)}`);
+    for (const criterion of projection.criteria) {
+      // Planner-written text must not start a line that looks like a recorded gate or event.
+      lines.push(
+        `Criterion ${criterion.number} ${criterion.status}: ${oneLine(criterion.description)}`,
+      );
+      for (const evidence of criterion.evidence) lines.push(`  Evidence: ${oneLine(evidence)}`);
     }
   }
   for (const repair of projection.repairs) {
@@ -485,6 +508,27 @@ export function eventsForRunTransition(
         ...base.metadata,
         readyForHumanReview: next.review.readyForHumanReview,
         unresolvedFindings: next.review.unresolvedFindings,
+        ...criteriaMetadata(next),
+      },
+    });
+  }
+  const decisions = next.criterionDecisions ?? [];
+  for (const decision of decisions.slice(previous?.criterionDecisions?.length ?? 0)) {
+    // A manual criterion decision is a human intervention; #183 counts it by `kind`.
+    events.push({
+      ...base,
+      stage: 'reviewer',
+      type: 'operator.intervened',
+      summary: `${decision.by} marked an acceptance criterion ${decision.decision}.`,
+      metadata: {
+        ...base.metadata,
+        kind: 'criterion-review',
+        criterion: decision.criterion,
+        decision: decision.decision,
+        by: decision.by,
+        note: decision.note,
+        candidateSha: decision.candidateSha,
+        ...criteriaMetadata(next),
       },
     });
   }
@@ -614,6 +658,7 @@ function stageEvents(
           stage: 'run',
           type: 'run.completed',
           summary: 'Factory run completed without merge or approval.',
+          metadata: { ...base.metadata, ...criteriaMetadata(next) },
         },
       ];
     default:
@@ -665,6 +710,26 @@ function failed(
     summary,
     metadata: { ...base.metadata, failure: summary },
   };
+}
+
+function criteriaMetadata(run: FactoryRun): { criteria: CriterionEvidence[]; verified: boolean } {
+  const criteria = criterionEvidence(run);
+  return { criteria, verified: criteriaVerified(criteria) };
+}
+
+function readCriterion(value: unknown, index: number): CriterionEvidence {
+  const item = (value ?? {}) as Record<string, unknown>;
+  const status = item.status === 'passed' || item.status === 'failed' ? item.status : 'unverified';
+  return {
+    number: optionalNumber(item.number) ?? index + 1,
+    description: String(item.description ?? ''),
+    status,
+    evidence: Array.isArray(item.evidence) ? item.evidence.map(String) : [],
+  };
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 function identifiers(run: FactoryRun): Record<string, unknown> {
