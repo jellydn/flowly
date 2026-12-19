@@ -398,6 +398,8 @@ describe('migration campaign command', () => {
       assert.equal(JSON.parse(approved.output).approvedBy, 'operator');
       const run = await command('run', manifest.id);
       assert.equal(run.ok, true, run.output);
+      assert.equal((await command('run', manifest.id)).ok, true);
+      assert.equal(executors, 1, 'a finished campaign builds no factory dependencies');
 
       const inspected = JSON.parse((await command('inspect', manifest.id)).output);
       assert.equal(inspected.state, 'completed');

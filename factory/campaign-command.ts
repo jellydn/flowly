@@ -75,8 +75,11 @@ export async function runCampaignCommand(
         `Campaign ${planned.id} is not approved. Review it, then run: ${approveCommand(planned)}`,
       );
     }
-    const executor = await dependencies.createBatchExecutor(planned);
-    const campaign = await runMigrationCampaign(store, target, executor);
+    // A finished campaign has nothing to run, so a re-run needs no credentials and has no side effects.
+    const finished = planned.state === 'completed' || planned.state === 'completed-with-failures';
+    const campaign = finished
+      ? planned
+      : await runMigrationCampaign(store, target, await dependencies.createBatchExecutor(planned));
     return {
       output: summarize(campaign),
       next: runNextStep(campaign),
