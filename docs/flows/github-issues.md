@@ -16,7 +16,8 @@ come from the source code and its tests.
 ## Before you start
 
 - The repository runs Flowly's event router workflow. For jellydn/flowly it is
-  checked in. For another repository, do the [new project flow](./new-project.md) first.
+  checked in. For another repository, do the [new project flow](./new-project.md) first;
+  it adds the caller of the reusable workflow ([ADR 0036](../adr/0036-reusable-factory-workflow.md)).
 - Flowly clones, diffs, and opens PRs against the repository's default branch
   from the event. Set `FACTORY_BASE_BRANCH` to use another branch. The branch
   must exist as a local branch of the checkout ([ADR 0031](../adr/0031-configurable-factory-base-branch.md)).
