@@ -441,8 +441,8 @@ reliability/  Retry, timeout, validation, fallback, and safe errors
 tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
-docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0030)
+docs/         Architecture decision records and the static site
+  adr/          # architecture decision records
 ```
 
 ## Development
@@ -458,7 +458,7 @@ npm run check
 2. tests
 3. deterministic evaluation gate
 4. Vite build
-5. documentation-tree check
+5. documentation check: the layout docs match the tree, and every ADR record has a readable number, title, and status
 
 Linting and formatting are managed separately by `prek` and use `oxlint`/`oxfmt` from `PATH`.
 
@@ -467,7 +467,7 @@ Linting and formatting are managed separately by `prek` and use `oxlint`/`oxfmt`
 - [Usage flows by starting point](./docs/flows/README.md)
 - [Runnable examples](./demo/README.md)
 - [Evaluation and safety guide](./eval/README.md)
-- [Architecture decisions](./docs/adr/README.md)
+- [Architecture decisions](./docs/adr/README.md); `npm run adr:list` prints the index
 - [Software factory research and roadmap](./docs/research/software-factories/README.md)
 - [Flue quick start](https://flueframework.com/docs/getting-started/quickstart/)
 - [Flue tools](https://flueframework.com/docs/guide/tools/)
