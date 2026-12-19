@@ -3,9 +3,11 @@ import { access, readFile, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { verifyInCandidateCopy } from './candidate-copy.ts';
 import type { FactoryVerifier } from './implementation.ts';
 import {
   assertVerificationCommands,
+  FactoryVerificationRunner,
   runBoundedProcess,
   type VerificationCommandResult,
 } from './verification.ts';
@@ -34,6 +36,21 @@ export function parseFactoryVerifier(
   }
   throw new Error(
     `FLOWLY_VERIFIER must be one of ${FACTORY_VERIFIERS.join(', ')}; got "${value}".`,
+  );
+}
+
+/**
+ * The native verifier that `FLOWLY_VERIFIER` selects, run on a copy of the
+ * committed tree without `.git` (ADR 0017). Factory runs and the owner-checks
+ * script (ADR 0027) share it, so both verify the same way.
+ */
+export function createNativeFactoryVerifier(
+  env: Record<string, string | undefined>,
+): FactoryVerifier {
+  return verifyInCandidateCopy(
+    parseFactoryVerifier(env) === 'sandbox'
+      ? createSandboxFactoryVerifier(env)
+      : new FactoryVerificationRunner(),
   );
 }
 

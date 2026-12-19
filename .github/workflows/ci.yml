@@ -21,3 +21,34 @@ jobs:
       # Sandbox verifier tests (ADR 0015) need bubblewrap; without it they skip.
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
       - run: npm run check
+
+  # Flowly's own owner checks in the factory's sandboxed path (ADR 0027).
+  # No secrets and no model call; only npm-ci preparation gets the network.
+  owner-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # HEAD^1 is the base: the PR base tip, or the previous main commit on push.
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+      - name: Sandbox verifier tests
+        run: |
+          npx tsx --test --test-name-pattern=SandboxFactoryVerifier tests/factory-verification.test.ts | tee "$RUNNER_TEMP/sandbox-tests.log"
+          # A sandbox that cannot start skips these tests; on this runner they must run.
+          grep -q '^ℹ skipped 0$' "$RUNNER_TEMP/sandbox-tests.log"
+        shell: bash
+      - name: Mandatory checks on a disposable clone
+        env:
+          FLOWLY_VERIFIER: sandbox
+          FLOWLY_VERIFIER_PREPARE: npm-ci
+        run: |
+          git clone --quiet --no-local . "$RUNNER_TEMP/flowly-clone"
+          npx tsx scripts/verify-owner-checks.ts "$RUNNER_TEMP/flowly-clone" HEAD^1

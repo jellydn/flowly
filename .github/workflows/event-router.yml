@@ -100,8 +100,13 @@ jobs:
 
       - run: npm ci
 
+      # Owner checks in .flowly/checks.json run in bubblewrap after npm ci (ADR 0015, 0027).
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+
       - name: Run factory pipeline
         env:
+          FLOWLY_VERIFIER: sandbox
+          FLOWLY_VERIFIER_PREPARE: npm-ci
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}

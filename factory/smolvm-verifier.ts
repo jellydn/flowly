@@ -6,7 +6,11 @@ import { promisify } from 'node:util';
 import type { FactoryVerifier } from './implementation.ts';
 import type { ExecutionAdapter } from './execution.ts';
 import { UUID } from './smolvm.ts';
-import { assertVerificationCommands, type VerificationCommandResult } from './verification.ts';
+import {
+  assertVerificationCommands,
+  createBoundedOutput,
+  type VerificationCommandResult,
+} from './verification.ts';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024;
@@ -101,6 +105,8 @@ export class SmolvmFactoryVerifier implements FactoryVerifier {
   }
 
   private bound(output: string): string {
-    return Buffer.from(output).subarray(0, this.maxOutputBytes).toString('utf8');
+    const bounded = createBoundedOutput(this.maxOutputBytes);
+    bounded.append(Buffer.from(output));
+    return bounded.toString();
   }
 }
