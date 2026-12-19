@@ -520,10 +520,6 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return workspace;
   }
 
-  private async touch(workspace: FactoryWorkspace): Promise<FactoryWorkspace> {
-    return this.save({ ...workspace, lastUsedAt: this.now() });
-  }
-
   private async save(workspace: FactoryWorkspace): Promise<FactoryWorkspace> {
     const next = { ...workspace, version: workspace.version + 1 };
     await this.store.save(next, workspace.version);
