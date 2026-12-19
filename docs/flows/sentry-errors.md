@@ -76,7 +76,7 @@ after the plan. Reasons:
 
 ## Proposed design if we build Sentry intake ([#230](https://github.com/jellydn/flowly/issues/230))
 
-[ADR 0018](../adr/0018-usage-flows-and-issue-intake.md) (proposed) keeps the
+[ADR 0018](../adr/0018-usage-flows-and-issue-intake.md) keeps the
 GitHub issue as the only factory intake. A future Sentry adapter would:
 
 1. receive a verified Sentry webhook for a new or regressed issue;

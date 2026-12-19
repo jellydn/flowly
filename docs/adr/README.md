@@ -23,7 +23,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0013](./0013-shared-state-store-concurrency.md)  | Concurrency contract for shared state stores                 | Accepted |
 | [0016](./0016-factory-run-effect-journal.md)      | Transactional run and effect journal for one worker          | Accepted |
 | [0017](./0017-candidate-git-metadata-boundary.md) | Candidate Git metadata boundary                              | Accepted |
-| [0018](./0018-usage-flows-and-issue-intake.md)    | Usage flows converge on one labeled-issue intake             | Proposed |
+| [0018](./0018-usage-flows-and-issue-intake.md)    | Usage flows converge on one labeled-issue intake             | Accepted |
 | [0019](./0019-factory-demotion-window.md)         | Factory autonomy demotions expire after 10 runs              | Accepted |
 
 ## Codebase map
