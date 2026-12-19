@@ -14,7 +14,8 @@ import {
  * and that `git checkout` cannot read as an option or a revision range.
  */
 export const FACTORY_BASE_BRANCH_PATTERN =
-  /^(?!-)(?!\.)(?!.*(?:\.\.|\/\/|\/\.|@\{|\.lock\/))[^\p{Cc} ~^:?*[\\]+(?<![/.]|\.lock)$/u;
+  // oxlint-disable-next-line no-control-regex -- Git rejects exactly these control bytes.
+  /^(?!-)(?!\.)(?!.*(?:\.\.|\/\/|\/\.|@\{|\.lock\/))[^\x00-\x20\x7f~^:?*[\\]+(?<![/.]|\.lock)$/u;
 const GIT_SHA_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 const factoryRunStateSchema = v.picklist(

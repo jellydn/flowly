@@ -48,7 +48,7 @@ describe('resolveFactoryBaseBranch', () => {
     assert.equal(resolveFactoryBaseBranch({ FACTORY_BASE_BRANCH: '' }, payload), 'develop');
     assert.equal(resolveFactoryBaseBranch({}, labeledPayload()), 'main');
     // Git accepts these, so a repository may use them as its default branch.
-    for (const branch of ['release+fix', 'релиз', 'feat/功能', '@']) {
+    for (const branch of ['release+fix', 'релиз', 'feat/功能', '@', 'a\u0085b']) {
       assert.equal(resolveFactoryBaseBranch({ FACTORY_BASE_BRANCH: branch }, payload), branch);
     }
   });
