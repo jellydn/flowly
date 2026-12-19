@@ -40,7 +40,7 @@ A factory draft PR has passed these gates, in this order:
 1. **Classified.** A model read the issue title and body and found it actionable.
 2. **Planned.** A read-only planner inspected the repository and recorded steps,
    acceptance criteria, relevant files, risks, and 1 to 20 check commands.
-3. **Checked.** The implementer changed an isolated clone of `origin/main`. Flowly
+3. **Checked.** The implementer changed an isolated clone of the base branch. Flowly
    committed the change and ran the plan's check commands on that exact commit,
    with no network. Every command exited with 0.
 4. **Reviewed.** An independent reviewer read the issue, the acceptance criteria,

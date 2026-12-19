@@ -52,6 +52,9 @@ export type ImplementationPlan = {
 /** Output supplied by the isolated, writable implementation stage. */
 export type ImplementationResult = {
   workspaceId: string;
+  /** The base the workspace was cloned from (ADR 0031); absent in older runs. */
+  baseRef?: string;
+  baseSha?: string;
   commitSha: string;
   changedFiles: string[];
   commands: Array<{ command: string; exitCode: number }>;
