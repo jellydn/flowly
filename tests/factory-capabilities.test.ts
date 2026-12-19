@@ -294,6 +294,9 @@ function fakeGit(calls: string[]): FactoryGitMutator {
       calls.push('pristine');
       return true;
     },
+    async remoteBranchSha() {
+      return null;
+    },
   };
 }
 

@@ -105,9 +105,9 @@ Approved by the owner on 2026-12-19. #183 reports the pilot against them.
 
 ## Risks and open questions
 
-- **ADR numbers.** Open PRs hold 0014 (#221), 0015 (#177), 0016 (#179),
-  0017 (#178), 0018 (#222), 0019 (#223), and 0020 (#188, if needed). Give each
-  new thread the next free number.
+- **ADR numbers.** 0016, 0017, and 0019 are merged. Open work holds 0014
+  (#221), 0015 (#177), 0018 (#222), 0020 (#188, if needed), and 0021 (#229).
+  Give each new thread the next free number.
 - **Journal keys (#179, PR #225).** The run/effect journal keeps one entry per
   effect kind. Before #193 (repair) or #229 (retry) pushes a second commit or
   opens a second attempt, it must extend that key, for example with the

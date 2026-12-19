@@ -7,7 +7,8 @@ import {
   type FactoryPullRequestClient,
   type FactoryPullRequestRecord,
 } from '../factory/publisher.ts';
-import { MemoryFactoryRunStore } from '../factory/store.ts';
+import { explainFactoryRun } from '../factory/events.ts';
+import { MemoryFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
 import type { FactoryRun } from '../factory/types.ts';
 
 const DIFF = [
@@ -196,13 +197,67 @@ describe('runIndependentReviewAndPublish', () => {
     assert.equal(calls.filter((call) => call === 'review').length, 1);
     assert.equal(client.created.length, 1);
   });
+  test('a crash after the remote created the draft PR replays without a second PR', async () => {
+    const store = new CrashingStore();
+    const { run } = await verifyingRun(store);
+    const client = fakeClient([]);
+    const createDraftPullRequest = client.createDraftPullRequest.bind(client);
+    client.createDraftPullRequest = async (input) => {
+      const created = await createDraftPullRequest(input);
+      store.crashed = true; // GitHub has the PR; no local save after this succeeds.
+      return created;
+    };
+    const dependencies = (orchestrator: FactoryOrchestrator) => ({
+      orchestrator,
+      publisher: new FactoryDraftPrPublisher(client),
+      readDiff: async () => DIFF,
+      reviewer: {
+        async review() {
+          return { summary: 'Ready for human review.', verdict: 'COMMENT' as const, findings: [] };
+        },
+      },
+      judgmentsFrom: () => [
+        { description: 'A run is persisted.', satisfied: true, evidence: 'FactoryRun exists.' },
+      ],
+    });
+
+    await assert.rejects(
+      runIndependentReviewAndPublish(run, dependencies(new FactoryOrchestrator(store))),
+      /process died/,
+    );
+    store.crashed = false;
+    const crashed = (await store.load(run.id))!;
+    assert.equal(crashed.state, 'reviewing');
+    assert.match(explainFactoryRun(crashed.events!), /Effect draft-pr: uncertain\./);
+    assert.doesNotMatch(explainFactoryRun(crashed.events!), /Publication:/);
+
+    const replayed = await runIndependentReviewAndPublish(
+      crashed,
+      dependencies(new FactoryOrchestrator(store)),
+    );
+    assert.equal(replayed.state, 'completed');
+    assert.equal(replayed.prNumber, 110);
+    assert.equal(client.created.length, 1);
+    const types = replayed.events!.map((event) => event.type);
+    assert.equal(types.filter((type) => type === 'publication.completed').length, 1);
+    assert.equal(types.filter((type) => type === 'effect.confirmed').length, 1);
+    assert.match(explainFactoryRun(replayed.events!), /Effect draft-pr: confirmed\./);
+  });
 });
 
-async function verifyingRun(): Promise<{
+/** A store whose process "dies" at a chosen moment: every later save throws. */
+class CrashingStore extends MemoryFactoryRunStore {
+  crashed = false;
+  override async save(run: FactoryRun, expectedVersion: number): Promise<void> {
+    if (this.crashed) throw new Error('process died');
+    return super.save(run, expectedVersion);
+  }
+}
+
+async function verifyingRun(store: FactoryRunStore = new MemoryFactoryRunStore()): Promise<{
   orchestrator: FactoryOrchestrator;
   run: FactoryRun;
 }> {
-  const store = new MemoryFactoryRunStore();
   const orchestrator = new FactoryOrchestrator(store);
   const { run } = await orchestrator.start({
     issueNumber: 94,
@@ -281,6 +336,7 @@ function fakeClient(calls: string[]): FactoryPullRequestClient & {
         state: 'open',
         head: input.head,
         base: input.base,
+        body: input.body,
       };
       existing.push(record);
       return record;

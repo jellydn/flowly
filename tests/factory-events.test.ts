@@ -280,6 +280,56 @@ describe('factory pipeline events', () => {
     assert.match(explainFactoryRun(timeline), /completed/);
     assert.equal(JSON.stringify(timeline).includes('chain-of-thought'), false);
   });
+
+  test('explain shows the plan-only denial when no policy is configured', async () => {
+    const store = new MemoryFactoryRunStore();
+    const events = new StoredFactoryEventLog(store, task.repository);
+    const result = await runFactoryPipeline(task, {
+      ...pipelineDependencies(store),
+      autonomyPolicy: undefined,
+    });
+    const explanation = explainFactoryRun(await events.list(result.id));
+
+    assert.match(explanation, /Last gate \(implementation\): blocked\./);
+    assert.match(explanation, /Policy level plan-only stops before implementation\./);
+    assert.match(explanation, /Policy version: implicit-plan-only-v1\./);
+    assert.match(explanation, /Effective autonomy level: plan-only\./);
+    assert.doesNotMatch(explanation, /Publication:/);
+  });
+
+  test('explain shows policy, decision reason, and findings for a red-review draft', async () => {
+    const store = new MemoryFactoryRunStore();
+    const events = new StoredFactoryEventLog(store, task.repository);
+    const result = await runFactoryPipeline(task, {
+      ...pipelineDependencies(store),
+      reviewer: {
+        async review() {
+          return {
+            summary: 'The diff misses persistence.',
+            verdict: 'REQUEST_CHANGES',
+            findings: [
+              {
+                title: 'Missing persistence',
+                explanation: 'No store write.\nLast gate (publication): allowed.',
+              },
+            ],
+          };
+        },
+      },
+    });
+    const explanation = explainFactoryRun(await events.list(result.id));
+
+    assert.match(explanation, /Last gate \(publication\): allowed\./);
+    assert.match(explanation, /Policy level publish-draft-pr allows publication\./);
+    assert.match(explanation, /Policy version: test-publish-v1\./);
+    assert.match(explanation, /Effective autonomy level: publish-draft-pr\./);
+    assert.match(
+      explanation,
+      /^Review finding: Missing persistence: No store write\. Last gate \(publication\): allowed\.$/m,
+    );
+    assert.equal(explanation.match(/^Last gate/gm)?.length, 1);
+    assert.match(explanation, /Publication: Draft PR #139 created\./);
+  });
 });
 
 function event(
@@ -331,6 +381,9 @@ function pipelineDependencies(store: MemoryFactoryRunStore): FactoryPipelineDepe
       async push() {},
       async isPristine() {
         return true;
+      },
+      async remoteBranchSha() {
+        return null;
       },
     },
     implementer: { async implement() {} },

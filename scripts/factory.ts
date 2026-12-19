@@ -8,6 +8,7 @@ import {
   type FactoryRunEvent,
 } from '../factory/events.ts';
 import { parseFactoryRunComment } from '../factory/run-state-store.ts';
+import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
 import { FileFactoryRunStore } from '../factory/store.ts';
 import type { FactoryRun } from '../factory/types.ts';
 import { GitHubClient } from '../github/client.ts';
@@ -83,6 +84,14 @@ async function main(): Promise<void> {
 }
 
 async function loadEvents(id?: string): Promise<FactoryRunEvent[]> {
+  if (process.env.FACTORY_RUN_DB) {
+    const journal = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
+    try {
+      return await new StoredFactoryEventLog(journal, repository!).list(id);
+    } finally {
+      journal.close();
+    }
+  }
   if (process.env.FACTORY_RUN_STORE) {
     return new StoredFactoryEventLog(
       new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)),

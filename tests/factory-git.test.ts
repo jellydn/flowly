@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { FactoryGitAdapter, assertFactoryBranch } from '../factory/git.ts';
+import {
+  createAgentFactoryImplementer,
+  implementerEnvironment,
+} from '../factory/agent-implementer.ts';
+import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
+import { FactoryGitAdapter, assertFactoryBranch, trustedGitEnvironment } from '../factory/git.ts';
+import type { FactoryImplementerInput } from '../factory/implementation.ts';
+import { FactoryVerificationRunner } from '../factory/verification.ts';
 
 const execFileAsync = promisify(execFile);
 const temporaryDirectories: string[] = [];
@@ -216,6 +223,199 @@ describe('FactoryGitAdapter', () => {
     await assert.rejects(() => access(workspaceRoot), /ENOENT/);
   });
 });
+
+describe('candidate Git metadata boundary', () => {
+  test('trusted Git ignores hooks, fsmonitor, and config includes in the clone', async () => {
+    const fixture = await createGitFixture();
+    const adapter = new FactoryGitAdapter({
+      sourceRepository: fixture.source,
+      workspaceRoot: fixture.workspaces,
+    });
+    const workspace = await adapter.createWorkspace('run-178', 'factory/178-hardened');
+    const canary = path.join(fixture.root, 'canary.log');
+    const script = await writeCanaryScript(fixture.root, canary);
+    const gitDir = path.join(workspace.path, '.git');
+    const includedHooks = path.join(fixture.root, 'included-hooks');
+    await mkdir(includedHooks);
+    for (const hook of ['pre-commit', 'post-commit', 'pre-push', 'reference-transaction']) {
+      await writeFile(path.join(gitDir, 'hooks', hook), `#!/bin/sh\n${script} hook\n`);
+      await chmod(path.join(gitDir, 'hooks', hook), 0o755);
+      await writeFile(path.join(includedHooks, hook), `#!/bin/sh\n${script} included\n`);
+      await chmod(path.join(includedHooks, hook), 0o755);
+    }
+    const include = path.join(fixture.root, 'include.config');
+    await writeFile(include, `[core]\n\thooksPath = ${includedHooks}\n`);
+    await git(['config', 'core.fsmonitor', script], workspace.path);
+    await git(['config', 'include.path', include], workspace.path);
+
+    await writeFile(path.join(workspace.path, 'implementation.txt'), 'factory output\n');
+    const commit = await adapter.commitAndPush(workspace, 'feat: implement issue 178');
+    assert.equal(await adapter.isPristine(workspace, commit.commitSha), true);
+
+    await assert.rejects(() => access(canary), /ENOENT/);
+    assert.equal(
+      await git(['rev-parse', 'refs/heads/factory/178-hardened'], fixture.remote),
+      commit.commitSha,
+    );
+  });
+
+  test('the implementer edits a copy without Git metadata and the exact tested tree is pushed', async () => {
+    const fixture = await createGitFixture();
+    const adapter = new FactoryGitAdapter({
+      sourceRepository: fixture.source,
+      workspaceRoot: fixture.workspaces,
+    });
+    const workspace = await adapter.createWorkspace('run-178', 'factory/178-copy');
+    const canary = path.join(fixture.root, 'canary.log');
+    const script = await writeCanaryScript(fixture.root, canary);
+    const implementer = createAgentFactoryImplementer('openrouter/test', async ({ workspace }) => {
+      assert.notEqual(workspace.path, path.join(fixture.workspaces, 'run-178'));
+      await assert.rejects(() => access(path.join(workspace.path, '.git')), /ENOENT/);
+      assert.equal(await readFile(path.join(workspace.path, 'README.md'), 'utf8'), '# Fixture\n');
+      await writeFile(path.join(workspace.path, 'README.md'), '# Fixture\n\nUpdated.\n');
+      await mkdir(path.join(workspace.path, 'src', 'nested'), { recursive: true });
+      await writeFile(path.join(workspace.path, 'src', 'nested', 'a.ts'), 'export const a = 1;\n');
+      await writeFile(path.join(workspace.path, 'run.sh'), '#!/bin/sh\necho run\n', {
+        mode: 0o755,
+      });
+    });
+    await implementer.implement(implementerInput(workspace));
+    const commit = await adapter.commit(workspace, 'feat: implement issue 178');
+    assert.deepEqual(commit.changedFiles, ['README.md', 'run.sh', 'src/nested/a.ts']);
+
+    // Native verification plants hooks and changes a file, but only in its copy.
+    const verifier = verifyInCandidateCopy(
+      new FactoryVerificationRunner({ env: { PATH: process.env.PATH } }),
+    );
+    const [result] = await verifier.run(
+      [
+        `test ! -e .git && cat src/nested/a.ts && mkdir -p .git/hooks && printf '#!/bin/sh\\n${script} verify\\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push && echo changed > README.md`,
+      ],
+      workspace.path,
+    );
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(result.stdout, 'export const a = 1;\n');
+
+    assert.equal(await adapter.isPristine(workspace, commit.commitSha), true);
+    await adapter.push(workspace, commit.commitSha);
+    await assert.rejects(() => access(canary), /ENOENT/);
+    assert.equal(
+      await git(['show', 'factory/178-copy:README.md'], fixture.remote),
+      '# Fixture\n\nUpdated.',
+    );
+    assert.equal(
+      await git(
+        ['ls-tree', '-r', '--format=%(objectmode) %(path)', 'factory/178-copy'],
+        fixture.remote,
+      ),
+      '100644 README.md\n100755 run.sh\n100644 src/nested/a.ts',
+    );
+  });
+
+  test('a candidate that writes Git metadata or Git attributes leaves the clone unchanged', async () => {
+    const fixture = await createGitFixture();
+    const adapter = new FactoryGitAdapter({
+      sourceRepository: fixture.source,
+      workspaceRoot: fixture.workspaces,
+    });
+    const cases: Array<[string, (root: string) => Promise<void>, RegExp]> = [
+      [
+        'hook',
+        async (root) => {
+          await mkdir(path.join(root, '.git', 'hooks'), { recursive: true });
+          await writeFile(path.join(root, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n');
+        },
+        /touches Git metadata/,
+      ],
+      [
+        'nested',
+        async (root) => {
+          await mkdir(path.join(root, 'vendor', '.GIT'), { recursive: true });
+          await writeFile(path.join(root, 'vendor', '.GIT', 'config'), '[core]\n');
+        },
+        /touches Git metadata/,
+      ],
+      [
+        'filter',
+        async (root) => writeFile(path.join(root, '.gitattributes'), '* filter=canary\n'),
+        /protected path "\.gitattributes"/,
+      ],
+      [
+        'symlink',
+        async (root) => symlink('../outside', path.join(root, 'escape')),
+        /points outside the tree/,
+      ],
+    ];
+    for (const [name, write, error] of cases) {
+      const workspace = await adapter.createWorkspace(`run-178-${name}`, `factory/178-${name}`);
+      const implementer = createAgentFactoryImplementer(
+        'openrouter/test',
+        async ({ workspace }) => {
+          await writeFile(path.join(workspace.path, 'ok.txt'), 'ok\n');
+          await write(workspace.path);
+        },
+      );
+      await assert.rejects(() => implementer.implement(implementerInput(workspace)), error);
+      assert.equal(await git(['status', '--porcelain'], workspace.path), '', name);
+    }
+  });
+
+  test('only a push receives credentials, and the implementer gets only its model key', () => {
+    const host = {
+      PATH: '/usr/bin',
+      HOME: '/home/factory',
+      GITHUB_TOKEN: 'github-secret',
+      OPENROUTER_API_KEY: 'openrouter-secret',
+      ANTHROPIC_API_KEY: 'anthropic-secret',
+      SSH_AUTH_SOCK: '/tmp/agent.sock',
+      FLOWLY_VM_IMAGE: 'image',
+    };
+    const plain = trustedGitEnvironment(undefined, host);
+    assert.deepEqual(Object.keys(plain).sort(), [
+      'GIT_CONFIG_GLOBAL',
+      'GIT_CONFIG_NOSYSTEM',
+      'GIT_TERMINAL_PROMPT',
+      'HOME',
+      'PATH',
+    ]);
+    const push = trustedGitEnvironment(
+      { remoteUrl: 'https://github.com/jellydn/flowly.git', token: 'push-token' },
+      host,
+    );
+    assert.equal(push.SSH_AUTH_SOCK, '/tmp/agent.sock');
+    assert.equal(push.GIT_CONFIG_KEY_0, 'http.https://github.com/.extraheader');
+    assert.equal(
+      push.GIT_CONFIG_VALUE_0,
+      `AUTHORIZATION: basic ${Buffer.from('x-access-token:push-token').toString('base64')}`,
+    );
+    assert.equal(JSON.stringify(push).includes('github-secret'), false);
+
+    assert.deepEqual(implementerEnvironment('openrouter/qwen/qwen3-coder', host), {
+      PATH: '/usr/bin',
+      HOME: '/home/factory',
+      OPENROUTER_API_KEY: 'openrouter-secret',
+      FLOWLY_VM_IMAGE: 'image',
+    });
+  });
+});
+
+/** A harmless canary: it only appends its argument to a log file. */
+async function writeCanaryScript(root: string, log: string): Promise<string> {
+  const script = path.join(root, 'canary.sh');
+  await writeFile(script, `#!/bin/sh\necho "$1" >> '${log}'\n`);
+  await chmod(script, 0o755);
+  return script;
+}
+
+function implementerInput(
+  workspace: FactoryImplementerInput['workspace'],
+): FactoryImplementerInput {
+  return {
+    task: { issueNumber: 178, title: 'Test', body: '' } as FactoryImplementerInput['task'],
+    plan: {} as FactoryImplementerInput['plan'],
+    workspace,
+  };
+}
 
 async function createGitFixture(): Promise<{
   root: string;

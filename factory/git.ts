@@ -6,6 +6,88 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 const FACTORY_BRANCH = /^factory\/[a-z0-9][a-z0-9._/-]*$/;
 
+/**
+ * Command-line config wins over every config file, so these turn off the Git
+ * features that run a program named by config: hooks, fsmonitor, credential
+ * helpers, and the `ext::` transport. System and global config are not read.
+ */
+const TRUSTED_GIT_CONFIG = [
+  '-c',
+  'core.hooksPath=/dev/null',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'core.attributesFile=/dev/null',
+  '-c',
+  'credential.helper=',
+  '-c',
+  'protocol.ext.allow=never',
+];
+
+/** Only these variables of the host environment reach a trusted Git process. */
+const TRUSTED_GIT_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR'] as const;
+
+export type GitEnvironment = Record<string, string>;
+
+/**
+ * Environment for a trusted Git process. `credentials` adds what only a push
+ * needs: the operator's SSH agent and, for an HTTPS remote, a token header that
+ * Git reads from the environment, so the token is not in the process arguments.
+ */
+export function trustedGitEnvironment(
+  credentials?: { remoteUrl: string; token?: string },
+  hostEnv: NodeJS.ProcessEnv = process.env,
+): GitEnvironment {
+  const env: GitEnvironment = {
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_TERMINAL_PROMPT: '0',
+  };
+  for (const name of TRUSTED_GIT_ENV) {
+    const value = hostEnv[name];
+    if (value !== undefined) env[name] = value;
+  }
+  if (!credentials) return env;
+  if (hostEnv.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = hostEnv.SSH_AUTH_SOCK;
+  const remote = URL.canParse(credentials.remoteUrl) ? new URL(credentials.remoteUrl) : undefined;
+  if (credentials.token && remote?.protocol === 'https:') {
+    const basic = Buffer.from(`x-access-token:${credentials.token}`).toString('base64');
+    // Git applies `http.<url>.*` to every remote URL under that prefix, so the
+    // origin (`https://github.com`) covers the repository URL.
+    env.GIT_CONFIG_COUNT = '1';
+    env.GIT_CONFIG_KEY_0 = `http.${remote.origin}/.extraheader`;
+    env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
+  }
+  return env;
+}
+
+/** Run Git with the trusted config and environment, without credentials. */
+export function runTrustedGit(
+  args: string[],
+  cwd: string,
+  extraEnv: GitEnvironment = {},
+): Promise<GitResult> {
+  return execGitProcess('git', [...TRUSTED_GIT_CONFIG, ...args], cwd, {
+    ...trustedGitEnvironment(),
+    ...extraEnv,
+  });
+}
+
+function execGitProcess(
+  gitBin: string,
+  args: string[],
+  cwd: string,
+  env: GitEnvironment,
+): Promise<GitResult> {
+  return execFileAsync(gitBin, args, {
+    cwd,
+    env,
+    encoding: 'utf8',
+    maxBuffer: 10 * 1024 * 1024,
+    timeout: 120_000,
+  });
+}
+
 export type FactoryGitWorkspace = {
   id: string;
   path: string;
@@ -25,30 +107,30 @@ export type FactoryGitAdapterOptions = {
   workspaceRoot: string;
   remote?: string;
   gitBin?: string;
-  execGit?: (args: string[], cwd: string) => Promise<GitResult>;
+  /** Token for an HTTPS push; no other Git operation receives it. */
+  pushToken?: string;
+  /** Receives the trusted config arguments and the explicit environment. */
+  execGit?: (args: string[], cwd: string, env: GitEnvironment) => Promise<GitResult>;
 };
 
 /**
  * Trusted mutation boundary for factory implementations. Work happens in an
  * independent clone, and every branch-changing operation rechecks ownership.
+ * Candidate code never runs in the clone, and every Git call uses the trusted
+ * config and environment, so hooks, filters, and helpers do not run.
  */
 export class FactoryGitAdapter {
   private readonly remote: string;
-  private readonly gitBin: string;
-  private readonly execGit: (args: string[], cwd: string) => Promise<GitResult>;
+  private readonly runGit: (args: string[], cwd: string, env: GitEnvironment) => Promise<GitResult>;
 
   constructor(private readonly options: FactoryGitAdapterOptions) {
     this.remote = options.remote ?? 'origin';
-    this.gitBin = options.gitBin ?? 'git';
-    this.execGit =
-      options.execGit ??
-      (async (args, cwd) =>
-        execFileAsync(this.gitBin, args, {
-          cwd,
-          encoding: 'utf8',
-          maxBuffer: 10 * 1024 * 1024,
-          timeout: 120_000,
-        }));
+    const gitBin = options.gitBin ?? 'git';
+    this.runGit = options.execGit ?? ((args, cwd, env) => execGitProcess(gitBin, args, cwd, env));
+  }
+
+  private execGit(args: string[], cwd: string, env = trustedGitEnvironment()): Promise<GitResult> {
+    return this.runGit([...TRUSTED_GIT_CONFIG, ...args], cwd, env);
   }
 
   async createWorkspace(
@@ -147,7 +229,28 @@ export class FactoryGitAdapter {
     await this.execGit(
       ['push', '--set-upstream', this.remote, `${commitSha}:refs/heads/${workspace.branch}`],
       workspace.path,
+      trustedGitEnvironment({ remoteUrl: sourceRemoteUrl, token: this.options.pushToken }),
     );
+  }
+
+  async remoteBranchSha(workspace: FactoryGitWorkspace): Promise<string | null> {
+    const sourceRepository = await realpath(this.options.sourceRepository);
+    const sourceRemoteUrl = (
+      await this.execGit(['remote', 'get-url', this.remote], sourceRepository)
+    ).stdout.trim();
+    await this.assertWorkspace(workspace, sourceRemoteUrl);
+    const line = (
+      await this.execGit(
+        ['ls-remote', '--heads', this.remote, `refs/heads/${workspace.branch}`],
+        workspace.path,
+        // Reconciling a push reads the remote, so it gets the push credentials.
+        trustedGitEnvironment({ remoteUrl: sourceRemoteUrl, token: this.options.pushToken }),
+      )
+    ).stdout.trim();
+    if (!line) return null;
+    const sha = line.split(/\s/)[0]!;
+    assertCommitSha(sha);
+    return sha;
   }
 
   async commitAndPush(workspace: FactoryGitWorkspace, message: string): Promise<FactoryCommit> {
