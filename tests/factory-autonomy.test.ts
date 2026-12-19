@@ -99,6 +99,38 @@ describe('factory autonomy policy', () => {
     assert.deepEqual(currentRun.evidence.events, ['review-failure']);
   });
 
+  test('demotes only for events in the 10 most recently created runs', () => {
+    // Array order, issue numbers, and updatedAt all disagree with creation order.
+    const history = (failedCreatedAt: number) =>
+      [6, 1, 9, 3, 11, 2, 8, 4, 10, 5, 7].map((createdAt) => {
+        const run = successfulRun(20 - createdAt);
+        run.updatedAt = 1_000 - createdAt;
+        run.events = [
+          {
+            runId: run.id,
+            sequence: 1,
+            stage: 'run',
+            type: 'run.started',
+            timestamp: createdAt,
+            attempt: 1,
+            summary: 'Factory run started.',
+            metadata: {},
+          },
+        ];
+        if (createdAt === failedCreatedAt) run.autonomyEvents = ['security-failure'];
+        return run;
+      });
+
+    const expired = evaluateFactoryAutonomy(policy, history(1));
+    assert.equal(expired.effectiveLevel, 'publish-draft-pr');
+    assert.deepEqual(expired.evidence.events, []);
+    assert.equal(expired.evidence.runsConsidered, 11);
+
+    const recent = evaluateFactoryAutonomy(policy, history(2));
+    assert.equal(recent.effectiveLevel, 'plan-only');
+    assert.deepEqual(recent.evidence.events, ['security-failure']);
+  });
+
   test('validates events and preserves gate decisions across idempotent demotion', () => {
     const audit = {
       ...evaluateFactoryAutonomy(

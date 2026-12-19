@@ -14,6 +14,8 @@ import {
 const autonomyLevelSchema = v.picklist(FACTORY_AUTONOMY_LEVELS);
 const autonomyEventSchema = v.picklist(FACTORY_AUTONOMY_EVENTS);
 const rateSchema = v.pipe(v.number(), v.minValue(0), v.maxValue(1));
+/** Demotion events expire once their run falls out of this many newest runs (ADR 0019). */
+const DEMOTION_WINDOW_RUNS = 10;
 
 export const factoryAutonomyPolicySchema = v.object({
   version: v.pipe(v.string(), v.minLength(1)),
@@ -183,8 +185,24 @@ export function summarizeFactoryOutcomes(runs: FactoryRun[]): FactoryAutonomyEvi
     publicationSamples: publicationRuns.length,
     publicationSuccesses,
     publicationSuccessRate: rate(publicationSuccesses, publicationRuns.length),
-    events: [...new Set(runs.flatMap((run) => run.autonomyEvents ?? []))].sort(),
+    events: [
+      ...new Set(newestRuns(runs, DEMOTION_WINDOW_RUNS).flatMap((run) => run.autonomyEvents ?? [])),
+    ].sort(),
   };
+}
+
+function newestRuns(runs: FactoryRun[], count: number): FactoryRun[] {
+  return runs
+    .toSorted(
+      (left, right) => runCreatedAt(right) - runCreatedAt(left) || left.id.localeCompare(right.id),
+    )
+    .slice(0, count);
+}
+
+// The event log is append-only and starts with `run.started` at creation; runs saved
+// before event logs existed fall back to their last update time.
+function runCreatedAt(run: FactoryRun): number {
+  return run.events?.[0]?.timestamp ?? run.updatedAt;
 }
 
 export function decideFactoryAutonomyGate(
