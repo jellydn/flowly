@@ -210,7 +210,7 @@ A repository owner can name checks that every factory run must pass ([ADR 0023](
 
 A mandatory `npm test` needs installed dependencies, so use it with `FLOWLY_VERIFIER=sandbox` and `FLOWLY_VERIFIER_PREPARE=npm-ci`.
 
-Flowly's own policy makes `npm run check` mandatory, and the `factory` job in `event-router.yml` uses the sandbox verifier with `npm-ci` preparation ([ADR 0027](./docs/adr/0027-flowly-owner-checks-in-sandbox.md)). To run a clone's mandatory checks the same way, without a model or token, run `FLOWLY_VERIFIER=sandbox FLOWLY_VERIFIER_PREPARE=npm-ci npx tsx scripts/verify-owner-checks.ts <clone>`. The CI `owner-checks` job does this for every pull request.
+Flowly's own policy makes `npm run check` mandatory, and the `factory` job in `event-router.yml` uses the sandbox verifier with `npm-ci` preparation ([ADR 0027](./docs/adr/0027-flowly-owner-checks-in-sandbox.md)). To run a clone's mandatory checks the same way, without a model or token, run `FLOWLY_VERIFIER=sandbox FLOWLY_VERIFIER_PREPARE=npm-ci npx tsx scripts/verify-owner-checks.ts <clone> <base-ref>`. The CI `owner-checks` job does this for every pull request.
 
 ## Run the factory in smolvm VMs (experimental)
 

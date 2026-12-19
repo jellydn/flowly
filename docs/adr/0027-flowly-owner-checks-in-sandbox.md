@@ -37,8 +37,11 @@ Actions ran a real repository through it.
    not change.
 3. **Proof without a provider.** A CI job, `owner-checks`, runs the sandbox
    verifier tests, then `scripts/verify-owner-checks.ts` on a disposable
-   clone. The script reads the policy from the clone's HEAD with trusted
-   Git, runs the mandatory commands through `createNativeFactoryVerifier`,
+   clone. The script reads the policy from the base commit (`HEAD^1` of
+   the checked-out merge commit) with trusted Git, as a factory run does, so
+   a pull request cannot weaken the policy that judges it. Only when the base
+   has no policy, which is true only for the change that adds it, does it use
+   the candidate's policy. It records the changed definitions, runs the mandatory commands through `createNativeFactoryVerifier`,
    which `scripts/run-factory.ts` also uses, and exits with
    `checkEvidenceBlocker`, the rule that gates the factory push and draft PR.
    The job has read-only contents, no secrets, and no model call. Only the

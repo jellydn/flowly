@@ -31,6 +31,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # HEAD^1 is the base: the PR base tip, or the previous main commit on push.
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version: 26.15.1
@@ -49,4 +51,4 @@ jobs:
           FLOWLY_VERIFIER_PREPARE: npm-ci
         run: |
           git clone --quiet --no-local . "$RUNNER_TEMP/flowly-clone"
-          npx tsx scripts/verify-owner-checks.ts "$RUNNER_TEMP/flowly-clone"
+          npx tsx scripts/verify-owner-checks.ts "$RUNNER_TEMP/flowly-clone" HEAD^1
