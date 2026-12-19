@@ -4,7 +4,7 @@ Date: 2026-10-24
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -67,4 +67,4 @@ Trusted host execution can damage files or access credentials with that account'
 authority. Connected-runner evidence requires trust in the runner, not merely TLS.
 Containers retain shared-kernel risk. Source transfer to the VPS/model provider is
 explicit. Linux execution is first; other OS capabilities need tested cancellation
-and path semantics. This proposed ADR enables no live runner or spending.
+and path semantics. This ADR enables no live runner or spending.

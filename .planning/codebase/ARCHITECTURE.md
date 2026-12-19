@@ -38,10 +38,13 @@ map, record an ADR and keep both documents in sync:
 | [0009 – Factory safety evals](../../docs/adr/0009-factory-safety-evals.md)                     | Versioned FACTORY-001–008 invariants with deterministic adapter attacks in CI                                                                                                                                                                                                                        | Accepted |
 | [0010 – VPS pilot and providers](../../docs/adr/0010-vps-pilot-and-provider-policy.md)         | User-owned VPS, simple operator approval, BYOK plus technically/contractually valid ChatGPT subscription access; no mandatory review-before-push or exact-commit human receipt; no auto-merge/deploy                                                                                                 | Accepted |
 | [0013 – Shared store concurrency](../../docs/adr/0013-shared-state-store-concurrency.md)       | File stores that processes share check and write under one `withFileLock` lock file; `DeliveryStore.remember` returns whether it recorded the id; the GitHub run store needs one writer per issue (the `factory` concurrency group)                                                                  | Accepted |
+| [0020 – Local project registry](../../docs/adr/0020-local-project-registry.md)                 | `FLOWLY_PROJECT` selects an operator-registered opaque ID bound to a canonical root; selection fails closed; eval and memory state live under `$FLOWLY_HOME/projects/<id>/`; legacy state is adopted only explicitly                                                                                 | Accepted |
 
-Proposed [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this design
+Accepted [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this design
 with project identity, risk-based local/VPS execution and connected local runners.
-It is not implemented; existing environment-based entrypoints remain unchanged.
+Only its first local slice is implemented ([ADR 0020](../../docs/adr/0020-local-project-registry.md)):
+`FLOWLY_PROJECT` selects a registered read-only project for the repo assistant, eval
+CLI and memory CLI. Worktrees, VPS intake and connected runners are not implemented.
 
 [ADR 0012](../../docs/adr/0012-experimental-sprite-executor.md) records a rejected
 proposal for a Fly.io Sprite executor. Usage-based billing has no fixed cost limit,

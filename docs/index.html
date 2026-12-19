@@ -1505,7 +1505,7 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
               class="doc-card reveal"
               style="--d: 0.33s"
             >
-              <div class="doc-card-type">ADR 0011 · Proposed</div>
+              <div class="doc-card-type">ADR 0011</div>
               <h3>Projects and runners</h3>
               <p>Local projects, VPS jobs, and connected runners with risk-based isolation.</p>
             </a>
@@ -1527,7 +1527,20 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
             >
               <div class="doc-card-type">ADR 0013</div>
               <h3>Shared store concurrency</h3>
-              <p>File stores check and write under one lock; the GitHub run store needs one writer.</p>
+              <p>
+                File stores check and write under one lock; the GitHub run store needs one writer.
+              </p>
+            </a>
+            <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0020-local-project-registry.md"
+              class="doc-card reveal"
+              style="--d: 0.36s"
+            >
+              <div class="doc-card-type">ADR 0020</div>
+              <h3>Local project registry</h3>
+              <p>
+                Opaque project IDs select a local root; state is kept separate for each project.
+              </p>
             </a>
             <a
               href="https://github.com/jellydn/flowly/blob/main/.planning/codebase/STACK.md"
