@@ -144,7 +144,7 @@ export function computeFactoryMetrics(input: FactoryMetricsInput): FactoryMetric
         : 'fail';
   }
 
-  const defects = defectOutcome(input, tasks);
+  const defects = defectOutcome(input, tasks, pullRequests);
 
   return {
     asOf: new Date(input.now).toISOString(),
@@ -288,10 +288,14 @@ function interventionKind(event: FactoryRunEvent): FactoryInterventionKind | und
   return undefined;
 }
 
-function defectOutcome(input: FactoryMetricsInput, tasks: Task[]) {
+function defectOutcome(
+  input: FactoryMetricsInput,
+  tasks: Task[],
+  pullRequests: Map<number, FactoryPullRequestState>,
+) {
   const merged = tasks
     .flatMap((task) => task.prNumbers)
-    .map((number) => input.pullRequests.find((pr) => pr.number === number))
+    .map((number) => pullRequests.get(number))
     .filter((pr): pr is FactoryPullRequestState & { mergedAt: string } => Boolean(pr?.mergedAt));
   const defective: number[] = [];
   const pending: number[] = [];
