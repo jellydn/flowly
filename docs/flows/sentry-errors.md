@@ -70,7 +70,8 @@ merged PR, so a timer can run it often.
 Flowly does not know when you deploy. Set the delay to cover your slowest
 deploy, or events from the old code count as still occurring. Zero events can
 also come from sampling or filters, and a rare error can look stopped in one
-day. Where the timer runs is not decided; ADR 0035 lists the options.
+day. Run one check at a time: two runs that overlap can both post. Where the
+timer runs is not decided; ADR 0035 lists the options.
 
 ## Path A: a person creates the issue with Sentry's integration
 

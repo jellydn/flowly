@@ -4,6 +4,7 @@
  * error result on Sentry-sourced issues (ADR 0035). Read-only apart from one
  * result comment per merged factory PR.
  */
+import { parseArgs } from 'node:util';
 import { GitHubClient } from '../github/client.ts';
 import {
   DEFAULT_RECOVERY_TIMING,
@@ -14,17 +15,18 @@ import {
 function wholeNumber(name: string, fallback: number, min: number, max: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
-  const value = Number(raw);
+  // `Number(' ')` is 0, so a blank value would silently start the window at the merge.
+  const value = raw.trim() === '' ? Number.NaN : Number(raw);
   if (!Number.isInteger(value) || value < min || value > max) {
     throw new Error(`${name} must be a whole number from ${min} to ${max}.`);
   }
   return value;
 }
 
-const args = process.argv.slice(2);
-const issueFlag = args.indexOf('--issue');
-const issueNumber = issueFlag >= 0 ? Number(args[issueFlag + 1]) : undefined;
-if (issueNumber !== undefined && !Number.isInteger(issueNumber)) {
+// Strict parsing rejects unknown flags, so a typo cannot widen the run to every issue.
+const { values } = parseArgs({ options: { issue: { type: 'string' } }, strict: true });
+const issueNumber = values.issue === undefined ? undefined : Number(values.issue);
+if (issueNumber !== undefined && !(Number.isInteger(issueNumber) && issueNumber > 0)) {
   throw new Error('Usage: check-error-recovery [--issue <number>]');
 }
 
@@ -58,3 +60,4 @@ const outcomes = await checkErrorRecovery({
   },
 });
 console.log(JSON.stringify(outcomes, null, 2));
+if (outcomes.some((outcome) => 'failed' in outcome)) process.exitCode = 1;

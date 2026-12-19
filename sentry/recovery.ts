@@ -17,6 +17,8 @@ export const DEFAULT_RECOVERY_TIMING: RecoveryTiming = { deployDelayMinutes: 30,
 /** Sentry's shortest event retention; an older window has no data to read. */
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const EVENT_PAGE = 100;
+/** Comment pages read to find an earlier result; a full read cannot prove there is none. */
+const COMMENT_PAGES = 20;
 
 export type EventCount = { events: number } | { unknown: string };
 
@@ -39,6 +41,8 @@ export type SentryReaderOptions = {
  */
 export function createSentryEventReader(options: SentryReaderOptions): SentryEventReader {
   const apiUrl = (options.apiUrl ?? 'https://sentry.io').replace(/\/$/, '');
+  // The request carries the token, so it must not cross the network in clear text.
+  if (new URL(apiUrl).protocol !== 'https:') throw new Error('SENTRY_API_URL must use https.');
   const doFetch = options.fetch ?? fetch;
   return async (issueId, start, end) => {
     const params = new URLSearchParams({
@@ -68,19 +72,27 @@ export function createSentryEventReader(options: SentryReaderOptions): SentryEve
   };
 }
 
+export type RecoveryPullRequest = {
+  number: number;
+  merged_at: string | null;
+  head: { ref: string };
+};
+
 /** The GitHub surface the check needs; `GitHubClient` implements it. */
 export type RecoveryGitHub = {
   listIssuesWithLabel(label: string, maxPages: number): Promise<SentryTrackedIssue[]>;
-  listPullRequests(): Promise<
-    Array<{ number: number; merged_at: string | null; head: { ref: string } }>
-  >;
-  listIssueComments(issueNumber: number): Promise<Array<{ body: string }>>;
+  listPullRequests(): Promise<RecoveryPullRequest[]>;
+  listIssueComments(
+    issueNumber: number,
+    options: { maxPages: number },
+  ): Promise<Array<{ body: string }>>;
   createIssueComment(issueNumber: number, body: string): Promise<unknown>;
 };
 
 export type RecoveryOutcome =
   | { issueNumber: number; posted: RecoveryResult; prNumber: number; reason: string }
-  | { issueNumber: number; skipped: string };
+  | { issueNumber: number; skipped: string }
+  | { issueNumber: number; failed: string };
 
 export type RecoveryCheckOptions = {
   github: RecoveryGitHub;
@@ -103,7 +115,7 @@ export function recoveryMarker(prNumber: number): string {
 export async function checkErrorRecovery(
   options: RecoveryCheckOptions,
 ): Promise<RecoveryOutcome[]> {
-  const { github, now } = options;
+  const { github } = options;
   const timing = options.timing ?? DEFAULT_RECOVERY_TIMING;
   // The same 100-page bound the intake uses to find its marker.
   const issues = (await github.listIssuesWithLabel(SENTRY_TRIAGE_LABEL, 100)).filter(
@@ -114,46 +126,60 @@ export async function checkErrorRecovery(
 
   const outcomes: RecoveryOutcome[] = [];
   for (const issue of issues) {
-    // Factory branches are `factory/<issue>-…` (factory/types.ts); the newest merge wins.
-    const merged = pulls
-      .flatMap((pr) =>
-        pr.merged_at && pr.head.ref.startsWith(`factory/${issue.number}-`)
-          ? [{ number: pr.number, mergedAt: Date.parse(pr.merged_at) }]
-          : [],
-      )
-      .sort((left, right) => right.mergedAt - left.mergedAt)[0];
-    if (!merged) {
-      outcomes.push({ issueNumber: issue.number, skipped: 'no merged factory PR' });
-      continue;
+    // One issue's GitHub failure must not stop the checks of the others.
+    try {
+      outcomes.push(await checkIssue(issue, pulls, timing, options));
+    } catch {
+      outcomes.push({ issueNumber: issue.number, failed: 'GitHub request failed' });
     }
-    const start = new Date(merged.mergedAt + timing.deployDelayMinutes * 60_000);
-    const end = new Date(start.getTime() + timing.windowHours * 3_600_000);
-    if (end > now) {
-      outcomes.push({ issueNumber: issue.number, skipped: 'window has not ended' });
-      continue;
-    }
-    const marker = recoveryMarker(merged.number);
-    const comments = await github.listIssueComments(issue.number);
-    if (comments.some((comment) => comment.body.includes(marker))) {
-      outcomes.push({ issueNumber: issue.number, skipped: 'result already posted' });
-      continue;
-    }
-
-    const report = readReport(issue.body ?? '');
-    const { result, reason } = await classify(report, start, end, now, options.readEvents);
-    const body = renderResult({
-      marker,
-      result,
-      reason,
-      report,
-      prNumber: merged.number,
-      start,
-      end,
-    });
-    await github.createIssueComment(issue.number, body);
-    outcomes.push({ issueNumber: issue.number, posted: result, prNumber: merged.number, reason });
   }
   return outcomes;
+}
+
+async function checkIssue(
+  issue: SentryTrackedIssue,
+  pulls: RecoveryPullRequest[],
+  timing: RecoveryTiming,
+  { github, now, readEvents }: RecoveryCheckOptions,
+): Promise<RecoveryOutcome> {
+  // Factory branches are `factory/<issue>-…` (factory/types.ts); the newest merge wins.
+  const merged = pulls
+    .flatMap((pr) =>
+      pr.merged_at && pr.head.ref.startsWith(`factory/${issue.number}-`)
+        ? [{ number: pr.number, mergedAt: Date.parse(pr.merged_at) }]
+        : [],
+    )
+    .sort((left, right) => right.mergedAt - left.mergedAt)[0];
+  if (!merged) {
+    return { issueNumber: issue.number, skipped: 'no merged factory PR' };
+  }
+  const start = new Date(merged.mergedAt + timing.deployDelayMinutes * 60_000);
+  const end = new Date(start.getTime() + timing.windowHours * 3_600_000);
+  if (end > now) {
+    return { issueNumber: issue.number, skipped: 'window has not ended' };
+  }
+  const marker = recoveryMarker(merged.number);
+  const comments = await github.listIssueComments(issue.number, { maxPages: COMMENT_PAGES });
+  if (comments.some((comment) => comment.body.includes(marker))) {
+    return { issueNumber: issue.number, skipped: 'result already posted' };
+  }
+  if (comments.length >= COMMENT_PAGES * 100) {
+    return { issueNumber: issue.number, skipped: 'too many comments to find an earlier result' };
+  }
+
+  const report = readReport(issue.body ?? '');
+  const { result, reason } = await classify(report, start, end, now, readEvents);
+  const body = renderResult({
+    marker,
+    result,
+    reason,
+    report,
+    prNumber: merged.number,
+    start,
+    end,
+  });
+  await github.createIssueComment(issue.number, body);
+  return { issueNumber: issue.number, posted: result, prNumber: merged.number, reason };
 }
 
 async function classify(
@@ -167,7 +193,8 @@ async function classify(
   if (!report || !/^\d{1,20}$/.test(report.issueId)) {
     return { result: 'unknown', reason: 'the issue has no Sentry link from the intake' };
   }
-  if (now.getTime() - end.getTime() > RETENTION_MS) {
+  // The whole window must still be kept, or an empty answer proves nothing.
+  if (now.getTime() - start.getTime() > RETENTION_MS) {
     return { result: 'unknown', reason: 'the window is older than Sentry keeps events' };
   }
   const count = await readEvents(report.issueId, start, end);

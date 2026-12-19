@@ -126,6 +126,59 @@ describe('post-deploy error check', () => {
     assert.equal('posted' in outcome && outcome.posted, 'unknown');
     assert.match(comments[0].body, /## Error after deploy: unknown/);
     assert.match(comments[0].body, /no access/);
+    assert.throws(
+      () => createSentryEventReader({ token: 't', org: 'acme', apiUrl: 'http://sentry.example' }),
+      /https/,
+    );
+  });
+
+  test('unknown when the window started before Sentry retention, even if it ended inside', async () => {
+    const { github, comments } = fakeGitHub(intakeBody());
+    const sentry = fakeSentry(200, '[]');
+
+    // The window runs 2026-12-10T08:30Z to 12-11T08:30Z; its start is now over 30 days old.
+    const [outcome] = await checkErrorRecovery({
+      github,
+      readEvents: sentry.readEvents,
+      now: new Date('2027-01-09T20:00:00Z'),
+    });
+
+    assert.equal('posted' in outcome && outcome.posted, 'unknown');
+    assert.equal(sentry.urls.length, 0);
+    assert.match(comments[0].body, /older than Sentry keeps/);
+  });
+
+  test('a GitHub failure on one issue does not stop the others', async () => {
+    const { github, comments } = fakeGitHub(intakeBody());
+    const listIssues = github.listIssuesWithLabel;
+    const listPulls = github.listPullRequests;
+    const listComments = github.listIssueComments;
+    github.listIssuesWithLabel = async (label, pages) => [
+      { number: 41, body: intakeBody(), state: 'closed' },
+      ...(await listIssues(label, pages)),
+    ];
+    github.listPullRequests = async () => [
+      { number: 4, merged_at: MERGED_AT, head: { ref: 'factory/41-other-fix' } },
+      ...(await listPulls()),
+    ];
+    github.listIssueComments = async (issueNumber, options) => {
+      if (issueNumber === 41) throw new Error('GitHub API failed with 403');
+      return listComments(issueNumber, options);
+    };
+
+    const outcomes = await checkErrorRecovery({
+      github,
+      readEvents: fakeSentry(200, '[]').readEvents,
+      now: AFTER_WINDOW,
+    });
+
+    assert.deepEqual(
+      outcomes.map((outcome) =>
+        'failed' in outcome ? 'failed' : 'posted' in outcome && outcome.posted,
+      ),
+      ['failed', 'stopped'],
+    );
+    assert.equal(comments.length, 1);
   });
 
   test('unknown without a Sentry call when the issue has no valid Sentry link', async () => {

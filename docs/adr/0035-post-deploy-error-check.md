@@ -53,17 +53,30 @@ projects deploy in many ways, and many do not report deploys to GitHub.
      no intake report, for example an issue that Sentry's own integration
      wrote), missing access (401 or 403), an issue Sentry does not know (404,
      for example after a merge in Sentry), any other failed request or
-     response that is not an event list, and a window older than 30 days,
-     Sentry's shortest event retention, where no data is left to read.
+     response that is not an event list, and a window that started more
+     than 30 days ago, Sentry's shortest event retention, where part of the
+     window may be gone. A stored id that is not a number counts as a
+     missing link, because it goes into the request path.
 6. **One comment per merged PR, and no other write.** The comment starts with
    the hidden marker `<!-- flowly-error-recovery:pr-<n> -->`. A later run
    that finds the marker skips the issue, so a timer can run the command
    often. A new merged factory PR for the same issue gets its own result. The
    check never reopens, closes, relabels, or edits an issue, and never
-   reverts, retries, or deploys.
-7. **The command needs a person or a timer to run it.** It refuses to start
+   reverts, retries, or deploys. It reads up to 2,000 comments; on an issue
+   with more, it cannot prove there is no result yet, so it skips the issue.
+   A GitHub failure on one issue is reported for that issue, and the run
+   goes on with the others and exits non-zero.
+7. **One run at a time.** The marker check and the comment are two GitHub
+   calls, so two runs that overlap can both post. Whatever runs the timer
+   must not start a run while another one runs, for example with an Actions
+   `concurrency` group that the manual trigger shares. Like the intake's
+   one-writer rule ([ADR 0013](./0013-shared-state-store-concurrency.md)), the
+   command adds no lock of its own.
+8. **The command needs a person or a timer to run it.** It refuses to start
    without `SENTRY_AUTH_TOKEN` and `SENTRY_ORG`, and needs `GITHUB_TOKEN` with
-   issue write access and `GITHUB_REPOSITORY`.
+   issue write access and `GITHUB_REPOSITORY`. `SENTRY_API_URL` must use
+   HTTPS, because the request carries the token. Unknown flags stop it, so
+   a mistyped `--issue` cannot widen the run to every issue.
 
 ### Running it on a timer is not decided
 
@@ -114,6 +127,14 @@ This ADR does not choose where the timer runs. The options:
   can also give zero events.
 - An error that occurs only weekly or under rare input can look stopped in a
   24-hour window.
+- The issue body chooses which Sentry issue the token reads. A person who
+  can edit a Flowly-written issue (triage access or more, because the bot
+  authors it) can point the stored id at another Sentry issue that the token
+  can read, and the result then describes that issue. Flowly cannot check the
+  binding without a signature on the stored block.
+- The fix is found by its `factory/<issue>-` branch name, not by the run
+  record. A maintainer who merges another PR from such a branch, for example
+  from a fork, makes that PR the fix the check measures.
 - Anyone who can comment on the issue can post the marker and suppress the
   result. That hides only a read-only comment. To check again, delete the
   result comment.
