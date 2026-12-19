@@ -268,7 +268,7 @@ EVENT_ROUTER_CONFIG=event-router.config.json \
   npm run route-event
 ```
 
-It supports pull requests, issues, issue comments, pull request reviews, pull request review comments, and workflow runs. Duplicate deliveries can be deduplicated in memory or through `EVENT_ROUTER_STORE`.
+It supports pull requests, issues, issue comments, pull request reviews, pull request review comments, and workflow runs. Duplicate deliveries can be deduplicated in memory or through `EVENT_ROUTER_STORE`. Routers that share one store file record each delivery under a lock file, so only one of them dispatches it ([ADR 0013](./docs/adr/0013-shared-state-store-concurrency.md)).
 
 The default configuration routes:
 
@@ -353,7 +353,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0012)
+  adr/          # architecture decision records (0001–0013)
 ```
 
 ## Development
