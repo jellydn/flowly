@@ -171,11 +171,12 @@ async function implementAndReview(
       return failed;
     }
   }
+  if (current.state === 'reviewing') {
+    current = await decideAndRecordGate(current, 'publication', dependencies);
+    if (!factoryAutonomyGateAllowed(current, 'publication')) return current;
+  }
+  // A published run waits for its GitHub checks again on a replayed delivery (ADR 0029).
   if (current.state === 'reviewing' || current.state === 'pr-created') {
-    if (current.state === 'reviewing') {
-      current = await decideAndRecordGate(current, 'publication', dependencies);
-      if (!factoryAutonomyGateAllowed(current, 'publication')) return current;
-    }
     current = await runIndependentReviewAndPublish(current, {
       orchestrator: dependencies.orchestrator,
       reviewer: dependencies.reviewer,
