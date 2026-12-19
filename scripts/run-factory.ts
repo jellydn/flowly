@@ -43,7 +43,6 @@ import process from 'node:process';
 import { createAgentFactoryImplementer, runFlueImplementer } from '../factory/agent-implementer.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
 import { dispatchFactoryLabeledIssue, factoryTaskFromIssuesEvent } from '../factory/dispatch.ts';
-import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
 import { FactoryWorkspaceManager } from '../factory/workspace-lifecycle.ts';
@@ -62,8 +61,7 @@ import {
 import { createGitHubFactoryRunStore, withGitHubRunMirror } from '../factory/run-state-store.ts';
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
 import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
-import { FactoryVerificationRunner } from '../factory/verification.ts';
-import { createSandboxFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
+import { createNativeFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
 import { GitHubClient } from '../github/client.ts';
 import { createRepositoryReader } from '../tools/repository.ts';
 import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
@@ -176,11 +174,7 @@ async function main(): Promise<void> {
         progress: createIssueCommentProgress(client),
         git,
         implementer: createAgentFactoryImplementer(model),
-        verifier: verifyInCandidateCopy(
-          verifierBackend === 'sandbox'
-            ? createSandboxFactoryVerifier(process.env)
-            : new FactoryVerificationRunner(),
-        ),
+        verifier: createNativeFactoryVerifier(process.env),
         learning: createRepositoryLearningFromEnv(process.env, client, repositoryPath),
         publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client)),
       };
