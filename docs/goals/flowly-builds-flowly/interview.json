@@ -1,0 +1,85 @@
+{
+  "stage": "interview",
+  "title": "Flowly builds Flowly",
+  "goalSlug": "flowly-builds-flowly",
+  "questions": [
+    {
+      "id": "loop",
+      "prompt": "Which stages must one factory run complete?",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "Plan, implement, test, review, and repair, ending in one draft PR that waits for human approval.",
+      "recommendedOptionIds": ["plan", "implement", "test", "review", "repair", "draft-pr"],
+      "options": [
+        { "id": "plan", "label": "Plan" },
+        { "id": "implement", "label": "Implement" },
+        { "id": "test", "label": "Test on the exact candidate" },
+        { "id": "review", "label": "Independent review" },
+        { "id": "repair", "label": "Bounded repair loop" },
+        { "id": "draft-pr", "label": "Draft PR, human approves" }
+      ],
+      "required": true
+    },
+    {
+      "id": "measures",
+      "prompt": "Which measures decide whether the loop is reliable?",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "Task success rate, cost per accepted PR, human interventions per task, time from issue to PR, post-merge defect rate.",
+      "recommendedOptionIds": ["success", "cost", "interventions", "time", "defects"],
+      "options": [
+        { "id": "success", "label": "Task success rate" },
+        { "id": "cost", "label": "Cost per accepted PR" },
+        { "id": "interventions", "label": "Human interventions per task" },
+        { "id": "time", "label": "Time from issue to PR" },
+        { "id": "defects", "label": "Post-merge defect rate" }
+      ],
+      "required": true
+    },
+    {
+      "id": "defect-signal",
+      "prompt": "What counts as a post-merge defect?",
+      "answerMode": "single-custom",
+      "recommendedAnswer": "A revert of the merged factory PR, or an issue labeled factory-defect that names it, within 30 days of merge.",
+      "recommendedOptionIds": ["revert-or-label-30d"],
+      "options": [
+        { "id": "revert-or-label-30d", "label": "Revert or factory-defect issue within 30 days" },
+        { "id": "revert-only", "label": "Revert only" }
+      ],
+      "required": true
+    },
+    {
+      "id": "targets",
+      "prompt": "Which numeric targets must the held-out pilot meet?",
+      "answerMode": "text",
+      "recommendedAnswer": "Task success at least 50%, cost per accepted PR at most 5 USD, at most 1 intervention per task, median issue-to-PR at most 60 minutes, post-merge defect rate at most 10%.",
+      "required": true
+    },
+    {
+      "id": "scope",
+      "prompt": "What is in scope for this goal?",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "#177, #178, #179, #180, #181, #182, #193, #203, #183, #184. Defer #186, #189, #190, #191 until the core loop is reliable.",
+      "recommendedOptionIds": ["core", "measure", "provider"],
+      "options": [
+        { "id": "core", "label": "Core loop safety and recovery (#177-#182, #193, #203)" },
+        { "id": "measure", "label": "Held-out measurement (#183)" },
+        { "id": "provider", "label": "Subscription provider check (#184)" },
+        { "id": "runners", "label": "Projects and runners (#186, #189-#191)" }
+      ],
+      "required": true
+    },
+    {
+      "id": "constraints",
+      "prompt": "Which constraints apply to every change?",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "No deployments or live provider runs, no merge without owner approval, every new thing has an ADR and a docs-update pass, dependent work uses stacked PRs.",
+      "recommendedOptionIds": ["no-live", "no-merge", "adr-docs", "stack"],
+      "options": [
+        { "id": "no-live", "label": "No deployments or live provider runs" },
+        { "id": "no-merge", "label": "No merge without owner approval" },
+        { "id": "adr-docs", "label": "ADR and docs-update for anything new" },
+        { "id": "stack", "label": "Stacked PRs for dependent work" }
+      ],
+      "required": true
+    }
+  ]
+}
