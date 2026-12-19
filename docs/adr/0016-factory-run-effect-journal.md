@@ -89,7 +89,8 @@ the [run journal runbook](../factory-run-journal.md).
   database, and it does not make effects exactly-once. A remote result that
   changes between the reconcile read and the next call is still possible.
 - The operator owns the database file: its mount, backups, and retention.
-- Actions mode still depends on the workflow concurrency group, so #216 is
-  closed only for journal mode.
+- Actions mode still depends on the workflow concurrency group. This ADR
+  accepts that as the documented one-writer rule and closes #216: the journal
+  is the fix where more than one writer can exist.
 - Snapshots that carry the new `effects` field and `effect.*` events do not
   parse in older Flowly versions.
