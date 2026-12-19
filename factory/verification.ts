@@ -112,15 +112,11 @@ export function runBoundedProcess(
       env: options.env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let stdout: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-    let stderr: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    const stdout = createBoundedOutput(options.maxOutputBytes);
+    const stderr = createBoundedOutput(options.maxOutputBytes);
     let timedOut = false;
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout = appendBounded(stdout, chunk, options.maxOutputBytes);
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr = appendBounded(stderr, chunk, options.maxOutputBytes);
-    });
+    child.stdout.on('data', (chunk: Buffer) => stdout.append(chunk));
+    child.stderr.on('data', (chunk: Buffer) => stderr.append(chunk));
     child.once('error', reject);
     const timer = setTimeout(() => {
       timedOut = true;
@@ -131,8 +127,8 @@ export function runBoundedProcess(
       resolve({
         command,
         exitCode: timedOut ? 124 : (code ?? 1),
-        stdout: stdout.toString('utf8'),
-        stderr: stderr.toString('utf8'),
+        stdout: stdout.toString(),
+        stderr: stderr.toString(),
         durationMs: Date.now() - startedAt,
         timedOut,
       });
@@ -156,9 +152,39 @@ function assertCommand(command: string): void {
   }
 }
 
-function appendBounded(current: Buffer, chunk: Buffer, limit: number): Buffer {
-  const remaining = limit - current.length;
-  return remaining <= 0 ? current : Buffer.concat([current, chunk.subarray(0, remaining)]);
+/**
+ * Keeps at most `limit` bytes of a stream: its first quarter, then a marker
+ * that counts the omitted bytes, then its end. Test runners and compilers
+ * print the failure summary last, so the end must survive (#249). A limit
+ * under 256 bytes has no room for a useful head and keeps no head; when the
+ * marker does not fit either, only the end is kept.
+ */
+export function createBoundedOutput(limit: number): {
+  append(chunk: Buffer): void;
+  toString(): string;
+} {
+  const headLimit = limit < 256 ? 0 : Math.floor(limit / 4);
+  let head = Buffer.alloc(0);
+  let tail = Buffer.alloc(0);
+  let total = 0;
+  return {
+    append(chunk) {
+      total += chunk.length;
+      const take = Math.max(0, headLimit - head.length);
+      if (take) head = Buffer.concat([head, chunk.subarray(0, take)]);
+      const rest = chunk.subarray(take);
+      if (rest.length) tail = Buffer.concat([tail, rest]).subarray(-(limit - headLimit));
+    },
+    toString() {
+      if (total === head.length + tail.length) return Buffer.concat([head, tail]).toString('utf8');
+      // Sized for `total` digits, which is at least the omitted count, so the result fits.
+      const markerBytes = Buffer.byteLength(`\n[... ${total} bytes omitted ...]\n`);
+      const keptTail = Math.min(tail.length, limit - head.length - markerBytes);
+      if (keptTail < 1) return tail.toString('utf8');
+      const omitted = total - head.length - keptTail;
+      return `${head.toString('utf8')}\n[... ${omitted} bytes omitted ...]\n${tail.subarray(-keptTail).toString('utf8')}`;
+    },
+  };
 }
 
 function terminateProcessGroup(pid: number | undefined): void {

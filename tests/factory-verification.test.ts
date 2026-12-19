@@ -54,14 +54,35 @@ describe('FactoryVerificationRunner', () => {
 
   test('records failures and bounds captured output', async () => {
     const workspace = await temporaryWorkspace();
-    const runner = new FactoryVerificationRunner({ maxOutputBytes: 5 });
+    const runner = new FactoryVerificationRunner({ maxOutputBytes: 400 });
 
-    const [result] = await runner.run(['printf 123456789; printf failure >&2; exit 7'], workspace);
+    // Test runners print the failure summary last, after the output that fills the cap.
+    const [result] = await runner.run(
+      [
+        'printf START; head -c 5000 /dev/zero | tr "\\0" x; printf "not ok: last line"; printf failure >&2; exit 7',
+      ],
+      workspace,
+    );
+    const [tiny] = await new FactoryVerificationRunner({ maxOutputBytes: 5 }).run(
+      ['printf 123456789'],
+      workspace,
+    );
 
     assert.equal(result.exitCode, 7);
-    assert.equal(result.stdout, '12345');
-    assert.equal(result.stderr, 'failu');
+    assert.match(
+      result.stdout,
+      /^STARTx+\n\[\.\.\. \d+ bytes omitted \.\.\.\]\nx+not ok: last line$/s,
+    );
+    assert.ok(Buffer.byteLength(result.stdout) <= 400, result.stdout);
+    const omitted = Number(/(\d+) bytes omitted/.exec(result.stdout)![1]);
+    const kept = Buffer.byteLength(
+      result.stdout.replace(/\n\[\.\.\. \d+ bytes omitted \.\.\.\]\n/, ''),
+    );
+    assert.equal(kept + omitted, 5 + 5000 + 17);
+    assert.equal(result.stderr, 'failure');
     assert.equal(result.timedOut, false);
+    // A small limit keeps only the end.
+    assert.equal(tiny.stdout, '56789');
   });
 
   test('terminates commands that exceed their configured timeout', async () => {
@@ -287,7 +308,7 @@ await new SandboxFactoryVerifier().run([${JSON.stringify(`${marker} & ${marker} 
 
     assert.match(processes.stderr, /fork/i);
     assert.equal(fileSize.stdout.trim(), '4096');
-    assert.equal(output.stdout, '0'.repeat(40));
+    assert.equal(output.stdout, '\n[... 38 bytes omitted ...]\n000000000000');
   });
 
   test(
