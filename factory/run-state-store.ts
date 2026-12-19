@@ -52,6 +52,12 @@ function isBotComment(comment: IssueComment, expectedBotLogin: string): boolean 
 /**
  * Issue-comment store for one factory issue. Duplicate deliveries load the
  * oldest bot-authored snapshot so a second comment cannot steal the run.
+ *
+ * `save` checks the version and updates the comment in two API calls, and
+ * GitHub has no conditional comment update. It is safe only with one writer
+ * per issue at a time: the `factory` job's per-issue concurrency group in
+ * event-router.yml provides that. Two concurrent writers can both claim one
+ * lease attempt, and a late write can roll the run back.
  */
 export function createGitHubFactoryRunStore(
   client: FactoryRunCommentClient,
