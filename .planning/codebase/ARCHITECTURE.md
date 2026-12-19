@@ -43,6 +43,11 @@ Proposed [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this de
 with project identity, risk-based local/VPS execution and connected local runners.
 It is not implemented; existing environment-based entrypoints remain unchanged.
 
+Proposed [ADR 0018](../../docs/adr/0018-usage-flows-and-issue-intake.md) keeps a labeled
+GitHub issue as the only factory intake: other sources such as Sentry create or update an
+issue instead of starting runs. [`docs/flows/`](../../docs/flows/README.md) documents each
+starting point and its gaps.
+
 [ADR 0012](../../docs/adr/0012-experimental-sprite-executor.md) records a rejected
 proposal for a Fly.io Sprite executor. Usage-based billing has no fixed cost limit,
 so Flowly does not implement it. `FLOWLY_EXECUTOR` selects `local` (default) or the
