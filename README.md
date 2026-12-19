@@ -137,7 +137,7 @@ Approval is simple on purpose. [ADR 0010](./docs/adr/0010-vps-pilot-and-provider
 - **A red review can still open a draft.** When the policy allows publication, a review with findings still publishes a draft PR. The PR body lists the findings and says "Ready for human review: no".
 - **Flowly never approves, merges, or deploys.** Human GitHub review stays the final step.
 
-Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding.
+Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding. It also prints the run's stored autonomy explanation: which demotions apply, and which events no longer demote and why. A run saved without one shows `Autonomy explanation: not recorded.` ([ADR 0022](./docs/adr/0022-runs-explain-autonomy-audit.md)).
 
 Residual risks:
 
@@ -374,7 +374,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0019)
+  adr/          # architecture decision records (0001–0022)
 ```
 
 ## Development

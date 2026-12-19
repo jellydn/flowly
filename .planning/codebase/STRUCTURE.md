@@ -22,7 +22,7 @@ flowly/
 ├── demo/              # Feature-oriented runnable examples
 ├── docs/              # Hand-maintained docs page + ADRs
 ├── skills/            # Flue skills (analyzing-repositories)
-├── tests/             # Node test-runner tests (61 files + helpers)
+├── tests/             # Node test-runner tests (62 files + helpers)
 ├── .planning/         # Codebase map + internal planning docs
 ├── .github/workflows/ # CI + event-router/review/factory workflow + examples
 ├── sandbox.ts         # Empty toolset replacing default FS/shell tools
@@ -120,7 +120,7 @@ flowly/
 **`tests/`:**
 
 - Purpose: All automated tests (single directory, not co-located)
-- Contains: 61 `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests)
+- Contains: 62 `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests)
 - Key files: `helpers.ts`, `event-router.test.ts`, `bench-runner.test.ts`
 
 ## Key File Locations
