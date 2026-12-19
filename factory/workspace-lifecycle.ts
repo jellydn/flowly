@@ -230,6 +230,11 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
         `Candidate artifact ${artifact.digest} belongs to ${artifact.repositoryId} workspace ${artifact.workspaceId}, not ${workspace.id}.`,
       );
     }
+    if (artifact.baseRef !== workspace.baseRef) {
+      throw new CandidateRestoreError(
+        `Candidate artifact ${artifact.digest} is based on ${artifact.baseRef}, but the workspace is on ${workspace.baseRef}.`,
+      );
+    }
     const current = await this.require(workspace.id);
     assertFence(current, fence);
     await this.assertUsable(workspace, current);

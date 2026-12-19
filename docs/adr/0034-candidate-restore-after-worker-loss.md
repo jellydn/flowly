@@ -40,15 +40,15 @@ candidate, so a second worker must get the exact candidate back or stop.
 3. **Restore before the checks, or fail closed.** `resumeVerification` calls
    `restoreCandidate` on the workspace it claimed. A clone that is already at the
    candidate is used as is. Otherwise the manager checks, in this order, before
-   it writes a file: the artifact belongs to this repository and workspace, the
-   caller's fence is not stale, the base ref still resolves to the recorded base
-   SHA, and the bytes match the digest. The adapter then requires a clean clone
-   at the base, a bundle whose only head is the candidate on the workspace branch,
-   a base that is an ancestor of the candidate, and a clean tree at the candidate
-   afterwards. A missing or corrupt artifact, another workspace's artifact, or a
-   moved base fails the run with the reason, without checks, push, or PR. A stale
-   fence throws `FactoryWorkspaceFencedError`, as before, so the newer attempt
-   keeps the run.
+   it writes a file: the artifact belongs to this repository and workspace and
+   has the workspace's base ref, the caller's fence is not stale, the base ref
+   still resolves to the recorded base SHA, and the bytes match the digest. The
+   adapter then requires a clean clone at the base, a bundle whose only head is
+   the candidate on the workspace branch, a base that is an ancestor of the
+   candidate, and a clean tree at the candidate afterwards. A missing or corrupt
+   artifact, another workspace's artifact, or a moved or different base fails the
+   run with the reason, without checks, push, or PR. A stale fence throws
+   `FactoryWorkspaceFencedError`, as before, so the newer attempt keeps the run.
 4. **Rerun the checks on the restored candidate.** Evidence from the lost worker
    is not reused. The checks run again on the restored tree and replace it, so
    the evidence always comes from the worker that pushes.
