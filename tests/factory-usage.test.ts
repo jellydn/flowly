@@ -168,20 +168,18 @@ describe('factory usage events', () => {
       /implementer timed out/,
     );
 
-    const [parseFailure, cancelled, implementerFailure] = await usageEvents();
-    // The provider call completed and billed, though the stage then failed on its reply.
-    assert.equal((parseFailure?.metadata.usage as Record<string, unknown>).cost, 0.125);
-    assert.equal(cancelled?.metadata.outcome, 'cancelled');
-    assert.deepEqual((cancelled?.metadata.usage as Record<string, unknown>).unknown, [
-      'tokens',
-      'cost',
-    ]);
-    assert.equal(implementerFailure?.metadata.outcome, 'failed');
-    assert.deepEqual(implementerFailure?.metadata.compute, { executor: 'smolvm', durationMs: 250 });
-    assert.equal(
-      (implementerFailure?.metadata.usage as Record<string, unknown>).costSource,
-      'unknown',
+    const [parseFailure, cancelled, implementerFailure] = (await usageEvents()).map(
+      (event) => event.metadata,
     );
+    const usageOf = (metadata: Record<string, unknown> | undefined) =>
+      metadata?.usage as Record<string, unknown> | undefined;
+    // The provider call completed and billed, though the stage then failed on its reply.
+    assert.equal(usageOf(parseFailure)?.cost, 0.125);
+    assert.equal(cancelled?.outcome, 'cancelled');
+    assert.deepEqual(usageOf(cancelled)?.unknown, ['tokens', 'cost']);
+    assert.equal(implementerFailure?.outcome, 'failed');
+    assert.deepEqual(implementerFailure?.compute, { executor: 'smolvm', durationMs: 250 });
+    assert.equal(usageOf(implementerFailure)?.costSource, 'unknown');
   });
 
   test('records a repair round cost the implementer reports and still passes it on', async () => {
