@@ -65,7 +65,7 @@ export function factoryTaskFromIssuesEvent(eventName: string, payload: unknown):
 }
 
 // A branch name that `git checkout` cannot read as an option or a revision range.
-const BASE_BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._/-]+(?<![/.])$/;
+const BASE_BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._/-]+(?<![/.]|\.lock)$/;
 
 /**
  * The base branch for clone, diff, and draft PR (ADR 0031): FACTORY_BASE_BRANCH,
@@ -79,7 +79,7 @@ export function resolveFactoryBaseBranch(
   const fromPayload = isObject(repository) ? repository['default_branch'] : undefined;
   const branch =
     env.FACTORY_BASE_BRANCH || (typeof fromPayload === 'string' && fromPayload) || 'main';
-  if (!BASE_BRANCH.test(branch) || branch.endsWith('.lock')) {
+  if (!BASE_BRANCH.test(branch)) {
     throw new Error(`Factory base branch "${branch}" is not a valid branch name.`);
   }
   return branch;
