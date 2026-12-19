@@ -17,6 +17,7 @@ Flowly runs in your own environment. It is not a hosted service or a one-click G
 
 | Goal                                              | Start here                                                                    |
 | ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| See the flow for your starting point              | [Usage flows](./docs/flows/README.md)                                         |
 | Try Flowly without credentials                    | [Run the demos](#try-it-without-credentials)                                  |
 | Ask questions about a local checkout              | [Analyze a repository](#analyze-a-repository)                                 |
 | Automate issue-to-draft-PR work                   | [Run the GitHub factory](#run-the-github-factory)                             |
@@ -412,6 +413,7 @@ Linting and formatting are managed separately by `prek` and use `oxlint`/`oxfmt`
 
 ## More documentation
 
+- [Usage flows by starting point](./docs/flows/README.md)
 - [Runnable examples](./demo/README.md)
 - [Evaluation and safety guide](./eval/README.md)
 - [Architecture decisions](./docs/adr/README.md)
