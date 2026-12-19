@@ -33,8 +33,8 @@ post-merge defect rate.
 
 The goal is done when all of these are true:
 
-1. Issues #177, #178, #179, #180, #181, #182, #193, #203, and #183 are merged,
-   or the owner closed them as not needed.
+1. Issues #177, #178, #179, #180, #181, #182, #193, #203, #223, and #183 are
+   merged, or the owner closed them as not needed, and the `factory` label exists.
 2. The held-out pilot from #183 (10 Flowly issues, 3 attempts each) ran with
    the merged code, and its raw results and measure report are committed.
 3. Each of the five measures meets the target the owner approved in

@@ -106,6 +106,27 @@
       "comment": "",
       "recommendedAutomatedVerification": true,
       "automatedVerification": true
+    },
+    {
+      "id": "fact-16",
+      "text": "A mandatory check that needs installed dependencies (such as `npm test`) passes offline, because a separate bounded preparation step installs them from the lockfile before the check runs.",
+      "comment": "",
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-17",
+      "text": "A failed run lowers the autonomy level only within a bounded window, so one old failure does not cap every later run in the repository (#223).",
+      "comment": "",
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-18",
+      "text": "A run that stops at `needs-input` resumes on the same run after a human answers, without a second draft PR.",
+      "comment": "",
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
     }
   ]
 }
