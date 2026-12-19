@@ -6,6 +6,7 @@
 
 import type { GitHubClient, GitHubPullRequest } from '../github/client.ts';
 import { assertFactoryBranch } from './git.ts';
+import { FactoryEffectConflictError } from './orchestrator.ts';
 import type { FactoryRun } from './types.ts';
 
 export type FactoryPullRequestRecord = {
@@ -108,8 +109,9 @@ export class FactoryDraftPrPublisher {
     const openNonDraft = existing.find(
       (pullRequest) => pullRequest.state === 'open' && !pullRequest.draft,
     );
+    // The branch has a PR that this run cannot own: a retry could not make it a draft of this run.
     if (openNonDraft) {
-      throw new Error('Factory publisher refused a non-draft pull request.');
+      throw new FactoryEffectConflictError('Factory publisher refused a non-draft pull request.');
     }
     const marker = factoryRunMarker(run.id);
     const ours = reusable.find((pullRequest) => pullRequest.body?.includes(marker));
@@ -118,7 +120,7 @@ export class FactoryDraftPrPublisher {
     // markers; Flowly cannot prove it is this run's PR, so it fails closed.
     const unowned = reusable[0];
     if (unowned) {
-      throw new Error(
+      throw new FactoryEffectConflictError(
         `Factory publisher refused: draft PR #${unowned.number} on ${run.branch} has no marker for factory run ${run.id}.`,
       );
     }
