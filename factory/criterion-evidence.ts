@@ -55,7 +55,7 @@ function decide(
     ...(criterion.artifacts ?? []).map((artifact) => artifactPart(run, artifact)),
   ];
   if (criterion.manualReview) {
-    parts.push({ status: 'unverified', line: 'Needs a manual review decision.' });
+    parts.push({ status: 'unverified', line: 'Manual review required.' });
   }
   if (parts.length === 0) {
     parts.push({ status: 'unverified', line: 'No trusted evidence is mapped to this criterion.' });

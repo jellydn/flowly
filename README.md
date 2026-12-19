@@ -160,6 +160,8 @@ Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the
 
 Use `npm run factory -- metrics` to report the five "Flowly builds Flowly" measures (task success rate, cost per accepted PR, human interventions per task, time from issue to PR, and post-merge defect rate) against their targets. Add `--json` for the raw report and `--as-of <date>` to fix the report time. It reads PR, review, and `factory-defect` issue state, so it needs `GITHUB_TOKEN` in every store mode. An unknown cost or time shows as unknown, never as zero. Record a human action that no event records, such as a manual repair, with `npm run factory -- intervention <run-id> <clarification|manual-repair|retry|policy-exception> [note]`. See [ADR 0025](./docs/adr/0025-factory-outcome-metrics.md).
 
+The draft PR body and `runs explain` show each acceptance criterion as passed, failed, or unverified, then one line such as `2 passed, 0 failed, 1 unverified. Verified completion: no.` Only trusted evidence for the exact candidate counts: a plan check that passed, a file the candidate changed, or a person's decision. The reviewer's opinion is shown but never counts. When a criterion needs a person, record the decision with `npm run factory -- runs decide <run-id> <criterion-number> passed|failed --note <text>`. A decision cannot pass a criterion whose check failed, and a new candidate makes it stale. See [ADR 0030](./docs/adr/0030-acceptance-criterion-evidence.md).
+
 Residual risks:
 
 - The branch is on the remote before the review runs. A failed review does not remove pushed content, so keep secrets out of candidates and use branch protection.
@@ -440,7 +442,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0025)
+  adr/          # architecture decision records (0001–0030)
 ```
 
 ## Development

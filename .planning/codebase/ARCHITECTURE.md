@@ -49,6 +49,7 @@ map, record an ADR and keep both documents in sync:
 | [0023 – Trusted candidate checks](../../docs/adr/0023-trusted-candidate-checks.md)             | Owner `.flowly/checks.json` at the pinned base names mandatory checks; a plan that drops one fails; `CheckEvidence` binds results to policy, image, base, and candidate digests; bad or stale evidence blocks push and draft PR                                                                                             | Accepted |
 | [0024 – Factory repair loop](../../docs/adr/0024-factory-repair-loop.md)                       | With a policy `repair` block, a failed check or a change request starts a repair round as a new run attempt with isolated findings; the round or spend limit stops the run without a PR; `repair.started`/`repair.completed` events; an edited issue continues a `needs-input` run as one intervention                      | Accepted |
 | [0025 – Factory outcome metrics](../../docs/adr/0025-factory-outcome-metrics.md)               | `npm run factory -- metrics` computes success rate, cost per accepted PR, interventions, time to PR, and post-merge defects from run events and GitHub state in one pure function; unknown cost or time stays unknown; `operator.intervened` records human actions no other event records                                   | Proposed |
+| [0030 – Criterion evidence](../../docs/adr/0030-acceptance-criterion-evidence.md)              | Each acceptance criterion maps to plan checks, candidate artifacts, or manual review; only trusted evidence for the exact candidate and audited `runs decide` decisions set passed / failed / unverified; the draft PR body and `runs explain` show it; verified completion needs every criterion to pass                   | Proposed |
 
 Accepted [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this design
 with project identity, risk-based local/VPS execution and connected local runners.
@@ -289,8 +290,8 @@ See [`docs/adr/README.md`](../../docs/adr/README.md) for conventions and how to 
 **`scripts/factory.ts`:**
 
 - Location: `scripts/factory.ts`
-- Triggers: `npm run factory -- runs list|show|timeline|explain`, `metrics`, `intervention`
-- Responsibilities: read stored factory events and print run projections or explanations; compute outcome metrics with `factory/metrics.ts`; append only `operator.intervened` events, never another run change
+- Triggers: `npm run factory -- runs list|show|timeline|explain|retry|decide`, `metrics`, `intervention`
+- Responsibilities: read stored factory events and print run projections or explanations; compute outcome metrics with `factory/metrics.ts`; start a retry attempt (ADR 0021), record an audited criterion decision (ADR 0030), and append `operator.intervened` events
 
 **`scripts/flowly-eval.ts`:**
 
