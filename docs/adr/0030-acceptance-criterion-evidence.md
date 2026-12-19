@@ -36,7 +36,9 @@ new candidate, so evidence from an earlier round must not count.
    | `manualReview` | Only a person can pass it                                           |
 
    The planner prompt asks for the mapping. Every criterion is required: a
-   plan cannot mark one optional.
+   plan cannot mark one optional. A criterion's description is its key for
+   reviewer judgments and operator decisions, so the planner schema rejects a
+   plan with two equal descriptions and empty `checks` or `artifacts` entries.
 
 2. **Only trusted records decide the status.** `criterionEvidence` in
    `factory/criterion-evidence.ts` reads three sources for the run's current
@@ -65,7 +67,10 @@ new candidate, so evidence from an earlier round must not count.
    fail any criterion and can pass one that trusted evidence leaves
    unverified. A person cannot pass a criterion with a failed check; fix the
    candidate instead. A decision applies only to its candidate, so a repair
-   round or retry makes it stale.
+   round or retry makes it stale. `by` is an audit label, not authentication:
+   the right to decide is the right to write the run store, which is the bot
+   token in GitHub mode and file access for the local stores, the same as
+   `runs retry`.
 
 4. **Verified completion needs every criterion to pass.** The draft PR body
    and `runs explain` show one line, such as

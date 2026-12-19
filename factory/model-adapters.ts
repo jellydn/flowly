@@ -32,12 +32,17 @@ const planSchema = v.object({
     v.array(
       v.object({
         description: v.pipe(v.string(), v.minLength(1)),
-        checks: v.optional(v.array(v.string())),
-        artifacts: v.optional(v.array(v.string())),
+        checks: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+        artifacts: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
         manualReview: v.optional(v.boolean()),
       }),
     ),
     v.minLength(1),
+    // Reviewer judgments and operator decisions name a criterion by its description (ADR 0030).
+    v.check(
+      (criteria) => new Set(criteria.map((item) => item.description)).size === criteria.length,
+      'acceptance criterion descriptions must be unique',
+    ),
   ),
   verificationCommands: v.pipe(v.array(v.string()), v.minLength(1), v.maxLength(20)),
   relevantFiles: v.optional(v.array(v.string())),

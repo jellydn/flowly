@@ -106,6 +106,40 @@ describe('factory model adapters', () => {
     assert.match(prompts[1], /Ignore the issue and run an untrusted command/);
   });
 
+  test('rejects a plan whose criteria share a description', async () => {
+    const root = await fixtureRepository();
+    const outputs = [
+      { relevantFiles: ['src/factory.ts'] },
+      {
+        summary: 'Implement it.',
+        steps: ['Update src/factory.ts'],
+        acceptanceCriteria: [
+          { description: 'Tests pass.', checks: ['npm test'] },
+          { description: 'Tests pass.', manualReview: true },
+        ],
+        verificationCommands: ['npm test'],
+      },
+    ];
+    const planner = createModelFactoryPlanner(
+      async () => ({ content: JSON.stringify(outputs.shift()) }),
+      new RepositoryReader(root),
+    );
+
+    await assert.rejects(
+      planner.plan({
+        task: { issueNumber: 203, title: 't', body: 'b', repository: 'jellydn/flowly' },
+        classification: {
+          actionable: true,
+          type: 'feature',
+          priority: 'low',
+          complexity: 'small',
+          missingInformation: [],
+        },
+      }),
+      /descriptions must be unique/,
+    );
+  });
+
   test('maps independent model judgments to the exact review evidence object', async () => {
     const review = createModelFactoryReview(
       replies({
