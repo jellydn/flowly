@@ -6,6 +6,7 @@
 
 import type { FactoryProgressPublisher } from './intake.ts';
 import type { FactoryOrchestrator } from './orchestrator.ts';
+import type { FactoryBranchCleaner } from './implementation.ts';
 import type { FactoryDraftPrPublisher } from './publisher.ts';
 import {
   type CriterionJudgment,
@@ -18,7 +19,7 @@ import type { FactoryAutonomyPolicy, FactoryManualConfirmation, FactoryRun } fro
 import { assertFactoryAutonomyGate, factoryAutonomyGateAllowed } from './autonomy.ts';
 import { stageCapabilitiesFromAudit } from './capabilities.ts';
 import { bindDraftPublisher } from './capability-guard.ts';
-import { repairOrStop } from './repair.ts';
+import { deleteEarlierBranches, repairOrStop } from './repair.ts';
 import { checkEvidenceBlocker, requireDefinitionReview } from './trusted-checks.ts';
 import { observeGitHubChecks, type GitHubChecksObserverOptions } from './github-checks.ts';
 
@@ -37,6 +38,8 @@ export type IndependentReviewPipelineDependencies = {
   repositoryInstincts?: string;
   /** Reads the configured GitHub checks on the draft PR head (ADR 0029). */
   githubChecks?: GitHubChecksObserverOptions;
+  /** Deletes the branches of earlier attempts after publication (ADR 0037). */
+  branches?: FactoryBranchCleaner;
 };
 
 /**
@@ -141,6 +144,8 @@ async function observeChecksAndComplete(
   published: FactoryRun,
   dependencies: IndependentReviewPipelineDependencies,
 ): Promise<FactoryRun> {
+  // Also on a replayed delivery, so an interrupted cleanup reconciles (ADR 0037).
+  await deleteEarlierBranches(published, dependencies);
   const github = published.implementation?.evidence?.github;
   if (!github?.checks.length) return dependencies.orchestrator.complete(published.id);
   if (!dependencies.githubChecks) {

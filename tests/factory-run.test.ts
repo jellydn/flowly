@@ -1,14 +1,26 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import type { FactoryGitMutator, FactoryVerifier } from '../factory/implementation.ts';
+import { implementerUsageReport, runFlueImplementer } from '../factory/agent-implementer.ts';
+import type {
+  FactoryBranchCleaner,
+  FactoryGitMutator,
+  FactoryImplementer,
+  FactoryVerifier,
+} from '../factory/implementation.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
 import { FactoryDraftPrPublisher, type FactoryPullRequestClient } from '../factory/publisher.ts';
+import { deleteEarlierBranches, earlierBranchesToDelete } from '../factory/repair.ts';
 import { runFactoryPipeline, type FactoryPipelineDependencies } from '../factory/run.ts';
 import { FileFactoryRunStore, MemoryFactoryRunStore } from '../factory/store.ts';
-import type { FactoryTask, ImplementationPlan, TaskClassification } from '../factory/types.ts';
+import type {
+  FactoryRun,
+  FactoryTask,
+  ImplementationPlan,
+  TaskClassification,
+} from '../factory/types.ts';
 import type { FactoryAutonomyPolicy } from '../factory/types.ts';
 
 const task: FactoryTask = {
@@ -593,6 +605,273 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
       [...calls, ...unknownCalls].some((call) => call.startsWith('create:')),
       false,
     );
+  });
+
+  describe('the Flue implementer reports its cost (ADR 0037)', () => {
+    // A stand-in for `flue run`: each call writes what the agent's response-finish
+    // hook writes, one line per Flue response with that response's total cost.
+    const flueReporting =
+      (...responseCosts: number[]) =>
+      (calls: string[]): FactoryImplementer => ({
+        implement: runFlueImplementer('openrouter/test', async (_args, env) => {
+          calls.push('implement:');
+          for (const total of responseCosts) {
+            const usage = {
+              input: 1000,
+              output: 200,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 1200,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total },
+            };
+            await appendFile(
+              env.FACTORY_USAGE_PATH!,
+              `${JSON.stringify(implementerUsageReport(usage))}\n`,
+            );
+          }
+        }),
+      });
+
+    test('a repair round continues under maxSpendUsd while the reported spend is below it', async () => {
+      const calls: string[] = [];
+      const dependencies = pipelineDependencies(calls);
+      dependencies.autonomyPolicy = repairPolicy({ maxRounds: 2, maxSpendUsd: 1 });
+      dependencies.implementer = flueReporting(0.3)(calls);
+      const reviews = [changesRequested, approved];
+      dependencies.reviewer = {
+        async review() {
+          return reviews.shift()!;
+        },
+      };
+
+      const result = await runFactoryPipeline(task, dependencies);
+
+      assert.equal(result.state, 'completed');
+      assert.equal(calls.filter((call) => call === 'implement:').length, 2);
+      assert.equal(result.previousAttempts?.[0]?.implementation?.costUsd, 0.3);
+      assert.equal(result.repair?.spentUsd, 0.3);
+      assert.deepEqual(
+        calls.filter((call) => call.startsWith('create:')),
+        ['create:factory/94-add-factory-pipeline-attempt-2'],
+      );
+    });
+
+    test('the run stops once the reported spend reaches maxSpendUsd', async () => {
+      const calls: string[] = [];
+      const dependencies = pipelineDependencies(calls);
+      dependencies.autonomyPolicy = repairPolicy({ maxRounds: 3, maxSpendUsd: 1 });
+      // Two Flue responses per round: 0.5 + 0.25 USD.
+      dependencies.implementer = flueReporting(0.5, 0.25)(calls);
+      dependencies.reviewer = {
+        async review() {
+          return changesRequested;
+        },
+      };
+
+      const stopped = await runFactoryPipeline(task, dependencies);
+
+      assert.equal(stopped.state, 'failed');
+      assert.equal(stopped.failure, 'Repair spend limit reached: 1.5 of 1 USD used.');
+      assert.equal(calls.filter((call) => call === 'implement:').length, 2);
+      assert.equal(
+        calls.some((call) => call.startsWith('create:')),
+        false,
+      );
+    });
+
+    test('a zero cost with tokens, or no usage, is unknown and stops a limited loop', async () => {
+      for (const implementer of [
+        // Flue reads $0 for a model outside its catalog; that is not a known free cost.
+        flueReporting(0),
+        flueReporting(),
+      ]) {
+        const calls: string[] = [];
+        const dependencies = pipelineDependencies(calls);
+        dependencies.autonomyPolicy = repairPolicy({ maxRounds: 3, maxSpendUsd: 1 });
+        dependencies.implementer = implementer(calls);
+        dependencies.reviewer = {
+          async review() {
+            return changesRequested;
+          },
+        };
+
+        const stopped = await runFactoryPipeline(task, dependencies);
+
+        assert.match(stopped.failure!, /^Repair spend limit cannot be checked/);
+        assert.equal(calls.filter((call) => call === 'implement:').length, 1);
+        assert.equal(stopped.implementation?.costUsd, undefined);
+      }
+    });
+  });
+
+  describe('earlier branches after publication (ADR 0037)', () => {
+    /** One remote: the fake git pushes into it, and the cleaner deletes like a lease push. */
+    function remoteBranches(calls: string[]) {
+      const heads = new Map<string, string>();
+      const cleaner: FactoryBranchCleaner = {
+        async branchHead(branch) {
+          return heads.get(branch) ?? null;
+        },
+        async deleteBranch(branch, expectedSha) {
+          calls.push(`delete:${branch}`);
+          if (heads.get(branch) !== expectedSha) throw new Error(`stale info for ${branch}`);
+          heads.delete(branch);
+        },
+      };
+      return { heads, cleaner };
+    }
+
+    /** Round 1 fails its check (no push), round 2 is pushed and rejected, round 3 publishes. */
+    function threeRounds(calls: string[]) {
+      const dependencies = pipelineDependencies(calls);
+      dependencies.autonomyPolicy = repairPolicy({ maxRounds: 2 });
+      const remote = remoteBranches(calls);
+      let round = 0;
+      const git = dependencies.git;
+      dependencies.git = {
+        ...git,
+        async commit(workspace, message) {
+          round += 1;
+          await git.commit(workspace, message);
+          return { commitSha: String(round).repeat(40), changedFiles: ['factory/run.ts'] };
+        },
+        async push(workspace, commitSha) {
+          await git.push(workspace, commitSha);
+          remote.heads.set(workspace.branch, commitSha);
+        },
+      };
+      let verifications = 0;
+      dependencies.verifier = {
+        async run(commands) {
+          verifications += 1;
+          return commands.map((command) => ({
+            command,
+            exitCode: verifications === 1 ? 1 : 0,
+            stdout: '',
+            stderr: '',
+            durationMs: 1,
+            timedOut: false,
+          }));
+        },
+      };
+      const reviews = [changesRequested, approved];
+      dependencies.reviewer = {
+        async review() {
+          return reviews.shift()!;
+        },
+      };
+      dependencies.branches = remote.cleaner;
+      return { dependencies, remote };
+    }
+
+    test('deletes the pushed branch of an earlier round, once, also on replay', async () => {
+      const calls: string[] = [];
+      const { dependencies, remote } = threeRounds(calls);
+      const store = new MemoryFactoryRunStore();
+      let failConfirm = true;
+      const save = store.save.bind(store);
+      // The delete reaches the remote, then the journal write of its result is lost.
+      store.save = async (run, expectedVersion) => {
+        const confirmed = run.effects?.some(
+          (effect) => effect.kind === 'delete-branch' && effect.status === 'confirmed',
+        );
+        if (confirmed && failConfirm) {
+          failConfirm = false;
+          throw new Error('Run store unavailable.');
+        }
+        return save(run, expectedVersion);
+      };
+      dependencies.orchestrator = new FactoryOrchestrator(store);
+
+      await assert.rejects(() => runFactoryPipeline(task, dependencies), /Run store unavailable/);
+      const replayed = await runFactoryPipeline(task, dependencies);
+      const duplicate = await runFactoryPipeline(task, dependencies);
+
+      assert.equal(replayed.state, 'completed');
+      assert.equal(duplicate.state, 'completed');
+      assert.deepEqual(
+        calls.filter((call) => call.startsWith('delete:')),
+        ['delete:factory/94-add-factory-pipeline-attempt-2'],
+      );
+      // Round 1 was never pushed; the published round keeps its branch.
+      assert.deepEqual(
+        [...remote.heads],
+        [['factory/94-add-factory-pipeline-attempt-3', '3'.repeat(40)]],
+      );
+      assert.deepEqual(
+        replayed.effects
+          ?.filter((effect) => effect.kind === 'delete-branch')
+          .map((effect) => [effect.branch, effect.runAttempt, effect.status]),
+        [['factory/94-add-factory-pipeline-attempt-2', 2, 'confirmed']],
+      );
+    });
+
+    test('keeps a branch that moved, and never deletes a branch the run does not own', async () => {
+      const calls: string[] = [];
+      const { dependencies, remote } = threeRounds(calls);
+      const publisher = dependencies.publisher;
+      dependencies.publisher = Object.assign(Object.create(publisher), {
+        async publish(run: FactoryRun) {
+          // Someone pushes to the round 2 branch before the run publishes round 3.
+          remote.heads.set('factory/94-add-factory-pipeline-attempt-2', 'f'.repeat(40));
+          return publisher.publish(run);
+        },
+      });
+
+      const result = await runFactoryPipeline(task, dependencies);
+
+      assert.equal(result.state, 'completed');
+      assert.equal(remote.heads.get('factory/94-add-factory-pipeline-attempt-2'), 'f'.repeat(40));
+
+      // A forged journal entry for a branch outside `factory/*`, and an earlier
+      // round's branch that has its own draft PR: the run owns neither.
+      const forged: FactoryRun = {
+        ...result,
+        previousAttempts: [
+          { attempt: 1, retriedAt: 0, branch: 'main' },
+          { attempt: 2, retriedAt: 0, branch: 'factory/94-published-earlier' },
+        ],
+        effects: [
+          {
+            kind: 'push',
+            branch: 'main',
+            commitSha: '1'.repeat(40),
+            attempt: 1,
+            runAttempt: 1,
+            status: 'confirmed',
+          },
+          {
+            kind: 'push',
+            branch: 'factory/94-published-earlier',
+            commitSha: '2'.repeat(40),
+            attempt: 1,
+            runAttempt: 2,
+            status: 'confirmed',
+          },
+          {
+            kind: 'draft-pr',
+            branch: 'factory/94-published-earlier',
+            prNumber: 7,
+            attempt: 1,
+            runAttempt: 2,
+            status: 'confirmed',
+          },
+        ],
+      };
+      assert.deepEqual(
+        earlierBranchesToDelete(forged).map((target) => target.branch),
+        ['main'],
+      );
+      remote.heads.set('main', '1'.repeat(40));
+      const before = calls.length;
+      await deleteEarlierBranches(forged, {
+        orchestrator: dependencies.orchestrator,
+        branches: remote.cleaner,
+      });
+      // The implementer capability allows only `factory/*`, so the call never reaches the remote.
+      assert.deepEqual(calls.slice(before), []);
+      assert.equal(remote.heads.get('main'), '1'.repeat(40));
+    });
   });
 
   test('a delivery after a lost publish result reuses the repaired round draft PR', async () => {

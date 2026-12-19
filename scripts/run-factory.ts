@@ -198,6 +198,8 @@ async function main(): Promise<void> {
         publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client), {
           baseBranch,
         }),
+        // Only this executor pushes, so only it has earlier branches to delete (ADR 0037).
+        branches: gitAdapter,
       };
 
   const run = await dispatchFactoryLabeledIssue(eventName, payload, {

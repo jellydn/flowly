@@ -258,7 +258,7 @@ export const factoryRunSchema = v.object({
   effects: v.optional(
     v.array(
       v.object({
-        kind: v.picklist(['push', 'draft-pr'] as const),
+        kind: v.picklist(['push', 'draft-pr', 'delete-branch'] as const),
         branch: v.pipe(v.string(), v.minLength(1)),
         commitSha: v.optional(v.pipe(v.string(), v.minLength(1))),
         prNumber: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),

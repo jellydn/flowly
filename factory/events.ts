@@ -569,7 +569,7 @@ export function eventsForRunTransition(
     const target = `${effect.branch}${effect.commitSha ? ` at ${effect.commitSha}` : ''}`;
     events.push({
       ...base,
-      stage: effect.kind === 'push' ? 'implementer' : 'publisher',
+      stage: effect.kind === 'draft-pr' ? 'publisher' : 'implementer',
       type: effect.status === 'confirmed' ? 'effect.confirmed' : 'effect.intended',
       summary:
         effect.status === 'confirmed'

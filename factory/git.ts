@@ -255,6 +255,61 @@ export class FactoryGitAdapter {
     return sha;
   }
 
+  /** The commit at the head of a remote `factory/*` branch, or null when it does not exist. */
+  async branchHead(branch: string): Promise<string | null> {
+    assertFactoryBranch(branch);
+    const { sourceRepository, remoteUrl, env } = await this.sourceRemote();
+    const line = (
+      await this.execGit(
+        ['ls-remote', '--heads', remoteUrl, `refs/heads/${branch}`],
+        sourceRepository,
+        env,
+      )
+    ).stdout.trim();
+    if (!line) return null;
+    const sha = line.split(/\s/)[0]!;
+    assertCommitSha(sha);
+    return sha;
+  }
+
+  /**
+   * Delete a remote `factory/*` branch only while it still points at
+   * `expectedSha`. The lease makes the remote refuse the delete when anyone
+   * pushed another commit to the branch, so a moved branch is never removed.
+   */
+  async deleteBranch(branch: string, expectedSha: string): Promise<void> {
+    assertFactoryBranch(branch);
+    assertCommitSha(expectedSha);
+    const { sourceRepository, remoteUrl, env } = await this.sourceRemote();
+    await this.execGit(
+      [
+        'push',
+        `--force-with-lease=refs/heads/${branch}:${expectedSha}`,
+        remoteUrl,
+        `:refs/heads/${branch}`,
+      ],
+      sourceRepository,
+      env,
+    );
+  }
+
+  /** The source clone and its remote URL; the URL is used directly, so no `pushurl` applies. */
+  private async sourceRemote(): Promise<{
+    sourceRepository: string;
+    remoteUrl: string;
+    env: GitEnvironment;
+  }> {
+    const sourceRepository = await realpath(this.options.sourceRepository);
+    const remoteUrl = (
+      await this.execGit(['remote', 'get-url', this.remote], sourceRepository)
+    ).stdout.trim();
+    return {
+      sourceRepository,
+      remoteUrl,
+      env: trustedGitEnvironment({ remoteUrl, token: this.options.pushToken }),
+    };
+  }
+
   async commitAndPush(workspace: FactoryGitWorkspace, message: string): Promise<FactoryCommit> {
     const commit = await this.commit(workspace, message);
     await this.push(workspace, commit.commitSha);
