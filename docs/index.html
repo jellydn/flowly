@@ -1505,7 +1505,7 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
               class="doc-card reveal"
               style="--d: 0.33s"
             >
-              <div class="doc-card-type">ADR 0011 · Proposed</div>
+              <div class="doc-card-type">ADR 0011</div>
               <h3>Projects and runners</h3>
               <p>Local projects, VPS jobs, and connected runners with risk-based isolation.</p>
             </a>
@@ -1563,15 +1563,37 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
               <p>Candidate code never gets the clone's .git; only the final push gets a token.</p>
             </a>
             <a
-              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0019-factory-demotion-window.md"
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0018-usage-flows-and-issue-intake.md"
               class="doc-card reveal"
               style="--d: 0.38s"
+            >
+              <div class="doc-card-type">ADR 0018</div>
+              <h3>Usage flows</h3>
+              <p>
+                Every starting point, Sentry included, reaches the factory through a labeled issue.
+              </p>
+            </a>
+            <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0019-factory-demotion-window.md"
+              class="doc-card reveal"
+              style="--d: 0.39s"
             >
               <div class="doc-card-type">ADR 0019</div>
               <h3>Demotion window</h3>
               <p>
                 Demotions expire after 10 runs; a security failure lasts until the policy version
                 changes.
+              </p>
+            </a>
+            <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0020-local-project-registry.md"
+              class="doc-card reveal"
+              style="--d: 0.38s"
+            >
+              <div class="doc-card-type">ADR 0020</div>
+              <h3>Local project registry</h3>
+              <p>
+                Opaque project IDs select a local root; state is kept separate for each project.
               </p>
             </a>
             <a

@@ -3,15 +3,19 @@ import path from 'node:path';
 import process from 'node:process';
 import { setRepositoryInstinctStatus } from '../memory/engine.ts';
 import { FileRepositoryMemoryStore } from '../memory/store.ts';
+import { projectContextFromEnv } from '../projects/registry.ts';
 
 const [command, id] = process.argv.slice(2);
 
 async function main(): Promise<void> {
+  const project = projectContextFromEnv(process.env);
   let store = new FileRepositoryMemoryStore(
-    path.resolve(process.env.FLOWLY_MEMORY_STORE ?? '.flowly/repository-instincts.json'),
+    project?.memoryStorePath ??
+      path.resolve(process.env.FLOWLY_MEMORY_STORE ?? '.flowly/repository-instincts.json'),
   );
   let state = await store.load();
-  if (state === null && process.env.FLOWLY_MEMORY_STORE === undefined) {
+  // The legacy .flue fallback is unscoped, so a selected project never reads it.
+  if (state === null && !project && process.env.FLOWLY_MEMORY_STORE === undefined) {
     store = new FileRepositoryMemoryStore(path.resolve('.flue/repository-instincts.json'));
     state = await store.load();
   }

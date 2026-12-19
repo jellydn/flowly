@@ -1,5 +1,6 @@
 'use agent';
 import { useModel, useTool, useSandbox, useSkill } from '@flue/runtime';
+import { projectContextFromEnv } from '../projects/registry.ts';
 import { restrictedSandbox } from '../sandbox.ts';
 import repositoryAnalysis from '../skills/analyzing-repositories/SKILL.md';
 import {
@@ -21,7 +22,8 @@ export const description =
 
 export function RepoAssistant() {
   const env = process.env;
-  const repository = createRepositoryReaderSync(env.REPOSITORY_PATH ?? '../oak');
+  const project = projectContextFromEnv(env);
+  const repository = createRepositoryReaderSync(project?.cwd ?? env.REPOSITORY_PATH ?? '../oak');
   const budget = createStepBudget(parseMaxSteps(env.REPO_ASSISTANT_MAX_STEPS));
   const debug = createDebugLogger(env.REPO_ASSISTANT_DEBUG === 'true');
   const reliabilityLog = createReliabilityLogger(env.REPO_ASSISTANT_DEBUG === 'true');
