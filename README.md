@@ -105,6 +105,24 @@ npx flue run agents/repo-assistant.ts \
 
 `REPOSITORY_PATH` defaults to `../oak` for the example configuration. The assistant only reads the configured checkout.
 
+### Select a registered project
+
+Install Flowly in its own checkout and register each target folder once. Git and non-Git folders both work:
+
+```bash
+npm run project -- register /absolute/path/to/app   # prints {"id":"prj_…","root":…}
+FLOWLY_PROJECT=prj_… npm start -- --input '{"message":"Explain the entry points."}'
+```
+
+- Only the operator registers projects. The registry is `$FLOWLY_HOME/projects.json` (default `~/.flowly`), outside every project. Model output and job text cannot add a project or supply a path.
+- `FLOWLY_PROJECT_CWD` limits the assistant to a subdirectory, given relative to the root. Absolute paths, `..` and symlinks out of the root are refused.
+- Flowly stops with an error when the ID is unknown, the root is missing or moved, the root is now a symlink, or the Git repository at the root changed. It does not fall back to `REPOSITORY_PATH`, and it refuses `FLOWLY_PROJECT` together with `REPOSITORY_PATH`, `FLOWLY_EVAL_RESULTS_DIR` or `FLOWLY_MEMORY_STORE`.
+- Eval reports and repository memory for the project are kept in `$FLOWLY_HOME/projects/<id>/`. Older unscoped state is not read until you assign it: `npm run project -- adopt <id> eval-results|memory <path>` copies it into one project.
+- **Registration only allows read-only inspection.** It does not allow running commands on the host, Git writes, or publication.
+- **The configured model provider receives the source text that the tools read.** Choose a provider with suitable data protection for private code.
+
+See [ADR 0020](./docs/adr/0020-local-project-registry.md).
+
 ## Run the GitHub factory
 
 The checked-in workflow is configured for this repository. To use Flowly in another repository:
@@ -320,6 +338,8 @@ The most common settings are:
 | Variable                         | Default                       | Purpose                                        |
 | -------------------------------- | ----------------------------- | ---------------------------------------------- |
 | `REPOSITORY_PATH`                | `../oak`                      | Checkout the assistant may inspect             |
+| `FLOWLY_PROJECT`                 | unset                         | Registered project ID; replaces the path above |
+| `FLOWLY_HOME`                    | `~/.flowly`                   | Project registry and project-scoped state      |
 | `REPO_ASSISTANT_MODEL`           | `openrouter/qwen/qwen3-coder` | Flue model specifier                           |
 | `REPO_ASSISTANT_MAX_STEPS`       | `8`                           | Shared inspection-call limit, from 1 to 20     |
 | `REPO_ASSISTANT_DEBUG`           | `false`                       | Log safe tool-call summaries                   |
@@ -375,6 +395,7 @@ See [eval/README.md](./eval/README.md) for the `FACTORY-001` through `FACTORY-00
 | `npm run demo:end-to-end`      | Run indexing, retrieval, citation, and evaluation demo            |
 | `npm run factory -- runs list` | Inspect persisted factory runs                                    |
 | `npm run memory -- list`       | Inspect repository instincts                                      |
+| `npm run project -- list`      | List registered local projects                                    |
 | `prek run --all-files`         | Run the local oxlint and oxfmt hooks                              |
 
 ## Project structure
@@ -391,7 +412,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0019)
+  adr/          # architecture decision records (0001–0020)
 ```
 
 ## Development

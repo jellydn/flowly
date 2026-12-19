@@ -29,6 +29,7 @@
  *
  * Environment:
  *   FLOWLY_EVAL_RESULTS_DIR – results directory (default eval/results)
+ *   FLOWLY_PROJECT          – registered project; stores results under its state dir
  *   FLOWLY_EVAL_API_KEY     – fallback key for --live OpenAI-compatible calls
  *   FLOWLY_EVAL_BASE_URL    – fallback base URL for unknown providers
  *   FLUE_EVAL_*             – legacy fallbacks for the variables above
@@ -65,9 +66,20 @@ import type {
 import type { BenchmarkStore } from '../eval/framework/store.ts';
 import { capstoneScenarios } from '../eval/repository/scenarios.ts';
 import type { DecisionFn } from '../investigation/types.ts';
+import { projectContextFromEnv } from '../projects/registry.ts';
 
 const DEFAULT_CONFIG = 'eval/suites/sample.json';
 const DEFAULT_RESULTS_DIR = 'eval/results';
+
+/** A selected project keeps its reports in its own state directory (ADR 0020). */
+function resultsDirectory(): string {
+  return (
+    projectContextFromEnv(process.env)?.evalResultsDir ??
+    process.env.FLOWLY_EVAL_RESULTS_DIR ??
+    process.env.FLUE_EVAL_RESULTS_DIR ??
+    DEFAULT_RESULTS_DIR
+  );
+}
 
 const COMMAND_ARGUMENTS = {
   run: { maximumPositionals: 1, options: ['live', 'json', 'judge-model', 'trust-model-overrides'] },
@@ -230,8 +242,7 @@ async function runAll(
     fail(`Invalid benchmark config (${configPath})`);
   }
   const { suite, models } = loaded;
-  const resultsDir =
-    process.env.FLOWLY_EVAL_RESULTS_DIR ?? process.env.FLUE_EVAL_RESULTS_DIR ?? DEFAULT_RESULTS_DIR;
+  const resultsDir = resultsDirectory();
   if (save) await mkdir(resultsDir, { recursive: true });
 
   // One client per model, resolved from the model spec's provider (its own
@@ -339,8 +350,7 @@ async function main(): Promise<number> {
     )
   )
     usage();
-  const resultsDir =
-    process.env.FLOWLY_EVAL_RESULTS_DIR ?? process.env.FLUE_EVAL_RESULTS_DIR ?? DEFAULT_RESULTS_DIR;
+  const resultsDir = resultsDirectory();
   const store = createFileBenchmarkStore(resultsDir);
 
   switch (command) {

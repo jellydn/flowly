@@ -18,7 +18,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0008](./0008-factory-operator-control-plane.md)  | Factory operator control plane                               | Accepted |
 | [0009](./0009-factory-safety-evals.md)            | Adversarial factory safety evals                             | Accepted |
 | [0010](./0010-vps-pilot-and-provider-policy.md)   | User-owned VPS pilot, simple approval and provider policy    | Accepted |
-| [0011](./0011-projects-and-runners.md)            | Project identity and risk-based local and VPS runners        | Proposed |
+| [0011](./0011-projects-and-runners.md)            | Project identity and risk-based local and VPS runners        | Accepted |
 | [0012](./0012-experimental-sprite-executor.md)    | Experimental opt-in Fly.io Sprite executor                   | Rejected |
 | [0013](./0013-shared-state-store-concurrency.md)  | Concurrency contract for shared state stores                 | Accepted |
 | [0015](./0015-sandboxed-native-verification.md)   | Sandboxed native verification                                | Accepted |
@@ -26,6 +26,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0017](./0017-candidate-git-metadata-boundary.md) | Candidate Git metadata boundary                              | Accepted |
 | [0018](./0018-usage-flows-and-issue-intake.md)    | Usage flows converge on one labeled-issue intake             | Accepted |
 | [0019](./0019-factory-demotion-window.md)         | Factory autonomy demotions expire after 10 runs              | Accepted |
+| [0020](./0020-local-project-registry.md)          | Local project registry and project-scoped state              | Accepted |
 
 ## Codebase map
 
@@ -48,7 +49,7 @@ documentation systems stay consistent.
 ## Creating a new ADR
 
 ```bash
-cp docs/adr/template.md docs/adr/0020-your-title.md
+cp docs/adr/template.md docs/adr/0021-your-title.md
 # fill in Context / Decision / Consequences, then add it to the index
 # and cross-link it from .planning/codebase/ARCHITECTURE.md
 ```

@@ -23,7 +23,7 @@ upstream project would discard working controls without proving better results.
 
 For local projects, VPS repository intake and connected local runners, see
 [Projects and runners](./projects-and-runners.md) and
-[proposed ADR 0011](../../adr/0011-projects-and-runners.md). These extend the
+[ADR 0011](../../adr/0011-projects-and-runners.md). These extend the
 research; they do not enable remote execution or change accepted ADR 0010.
 
 ## Findings that change the recommendation
