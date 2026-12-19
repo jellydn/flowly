@@ -1,0 +1,47 @@
+[
+  {
+    "id": "9fac2ceed9344f2bbfdd1fdacb0ed9b1",
+    "eventID": "9fac2ceed9344f2bbfdd1fdacb0ed9b1",
+    "groupID": "4517823901",
+    "projectID": "4509877862268928",
+    "title": "TypeError: Cannot read properties of undefined (reading 'total')",
+    "message": "Cannot read properties of undefined (reading 'total') for jane.doe@example.com",
+    "dateCreated": "2026-12-11T09:14:02Z",
+    "platform": "node",
+    "event.type": "error",
+    "culprit": "computeInvoice(src/billing/invoice.ts)",
+    "location": "src/billing/invoice.ts",
+    "user": {
+      "id": "88",
+      "email": "jane.doe@example.com",
+      "username": null,
+      "ip_address": "203.0.113.42",
+      "name": "Jane Doe",
+      "data": null
+    },
+    "tags": [
+      { "key": "environment", "value": "production" },
+      { "key": "release", "value": "shop-api@1.4.1" },
+      { "key": "level", "value": "error" }
+    ]
+  },
+  {
+    "id": "1b7c3e2a90d44b58a4f6c0e2d8b1a3f7",
+    "eventID": "1b7c3e2a90d44b58a4f6c0e2d8b1a3f7",
+    "groupID": "4517823901",
+    "projectID": "4509877862268928",
+    "title": "TypeError: Cannot read properties of undefined (reading 'total')",
+    "message": "Cannot read properties of undefined (reading 'total')",
+    "dateCreated": "2026-12-10T22:40:51Z",
+    "platform": "node",
+    "event.type": "error",
+    "culprit": "computeInvoice(src/billing/invoice.ts)",
+    "location": "src/billing/invoice.ts",
+    "user": null,
+    "tags": [
+      { "key": "environment", "value": "production" },
+      { "key": "release", "value": "shop-api@1.4.1" },
+      { "key": "level", "value": "error" }
+    ]
+  }
+]

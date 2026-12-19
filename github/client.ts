@@ -60,7 +60,7 @@ export type GitHubPullRequestSummary = {
   number: number;
   title: string;
   body: string | null;
-  head: { sha: string };
+  head: { sha: string; ref: string };
   merged_at: string | null;
   merge_commit_sha: string | null;
 };
