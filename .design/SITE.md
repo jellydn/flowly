@@ -4,13 +4,13 @@
 
 ## 1. Core Identity
 
-| Field | Value |
-|-------|-------|
-| **Project Name** | Flowly docs site |
-| **Mission** | Present Flowly as factory software that can operate on any configured GitHub repository, while showing the evidence and architecture behind safe issue-to-draft-PR automation |
-| **Target Audience** | Developers applying factory automation to a repository, Flue learners, and contributors to Flowly |
-| **Voice & Tone** | Precise, calm, evidence-first; developer-to-developer |
-| **Region** | International (US English) |
+| Field               | Value                                                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Project Name**    | Flowly docs site                                                                                                                                                              |
+| **Mission**         | Present Flowly as factory software that can operate on any configured GitHub repository, while showing the evidence and architecture behind safe issue-to-draft-PR automation |
+| **Target Audience** | Developers applying factory automation to a repository, Flue learners, and contributors to Flowly                                                                             |
+| **Voice & Tone**    | Precise, calm, evidence-first; developer-to-developer                                                                                                                         |
+| **Region**          | International (US English)                                                                                                                                                    |
 
 ## 2. Visual Language
 
@@ -42,13 +42,16 @@ Update this when a page is successfully generated.
 ## 5. Roadmap (Backlog)
 
 ### High Priority
+
 - [ ] `docs/benchmark.html` — benchmark CLI, suite format, scoring dimensions, review flow
 
 ### Medium Priority
+
 - [ ] `docs/event-router.html` — route config, filters, dedupe, supported events
 - [ ] `docs/architecture.html` — end-to-end data-flow diagram with ADR cross-links
 
 ### Low Priority
+
 - [ ] `docs/reliability.html` — error taxonomy, retry policy, fallback behaviour
 
 ## 6. Creative Freedom
@@ -60,6 +63,7 @@ When the roadmap is empty, follow these guidelines to add pages:
 3. **Naming convention** — lowercase, descriptive filenames (e.g. `benchmark.html`)
 
 ### Ideas to Explore
+
 - [ ] `docs/security.html` — path confinement and budget deep dive
 
 ## 7. Rules of Engagement
