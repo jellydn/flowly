@@ -63,36 +63,16 @@ export type FactoryEffectIntent = Pick<FactoryRunEffect, 'kind' | 'branch' | 'co
 /** What `perform` or `reconcile` found on the remote. */
 export type FactoryEffectResult = { prNumber?: number };
 
-/**
- * Runs one remote effect through the run journal: intent, call, confirmation.
- * After a failed call, and on a replay of an `uncertain` intent, `reconcile`
- * reads the exact remote result before any retry. It returns null when the
- * effect did not happen and throws when the remote state conflicts.
- */
-export async function runJournaledEffect(
-  orchestrator: FactoryOrchestrator,
-  runId: string,
-  intent: FactoryEffectIntent,
-  steps: {
-    perform(): Promise<FactoryEffectResult>;
-    reconcile(): Promise<FactoryEffectResult | null>;
-  },
-): Promise<FactoryRunEffect> {
-  const { effect, replay } = await orchestrator.recordEffectIntent(runId, intent);
-  if (effect.status === 'confirmed') return effect;
-  let result = replay ? await steps.reconcile() : null;
-  if (!result) {
-    try {
-      result = await steps.perform();
-    } catch (error) {
-      // The call may have reached the remote before it failed.
-      result = await steps.reconcile();
-      if (!result) throw error;
-    }
-  }
-  const confirmed = await orchestrator.confirmEffect(runId, intent.kind, result);
-  return confirmed.effects!.find((item) => item.kind === intent.kind)!;
-}
+/** The remote calls of one journaled effect. */
+export type FactoryEffectSteps = {
+  /** Make the remote call and return its result. */
+  perform(): Promise<FactoryEffectResult>;
+  /**
+   * Read the exact remote result: null when the effect did not happen. Throw
+   * FactoryEffectConflictError when the remote has a result this run does not own.
+   */
+  reconcile(): Promise<FactoryEffectResult | null>;
+};
 
 /**
  * Trusted factory state boundary. It creates one run per issue and permits only
@@ -387,12 +367,38 @@ export class FactoryOrchestrator {
   }
 
   /**
-   * Journal a remote effect before the call. A push needs this process's live
-   * lease, so an attempt whose lease expired cannot start one. When the journal
-   * has the same effect already, it is returned with `replay: true`; one with
-   * a different branch or commit stops the run.
+   * Runs one remote effect through the run journal: an `uncertain` intent
+   * before the call, then `confirmed` with the remote result. After a failed
+   * call, and on a replay of an `uncertain` intent, `reconcile` reads the exact
+   * remote result before any retry. A confirmed effect is not run again.
+   * A push needs this process's live lease (FactoryLeaseLostError otherwise).
    */
-  async recordEffectIntent(
+  async runEffect(
+    id: string,
+    intent: FactoryEffectIntent,
+    steps: FactoryEffectSteps,
+  ): Promise<FactoryEffectResult> {
+    const { effect, replay } = await this.recordEffectIntent(id, intent);
+    if (effect.status === 'confirmed') return { prNumber: effect.prNumber };
+    let result = replay ? await steps.reconcile() : null;
+    if (!result) {
+      try {
+        result = await steps.perform();
+      } catch (error) {
+        // The call may have reached the remote before it failed.
+        result = await steps.reconcile().catch((reconcileError: unknown) => {
+          if (reconcileError instanceof FactoryEffectConflictError) throw reconcileError;
+          throw error;
+        });
+        if (!result) throw error;
+      }
+    }
+    await this.confirmEffect(id, intent.kind, result);
+    return result;
+  }
+
+  /** A journaled effect with a different branch or commit stops the run. */
+  private async recordEffectIntent(
     id: string,
     intent: FactoryEffectIntent,
   ): Promise<{ effect: FactoryRunEffect; replay: boolean }> {
@@ -418,8 +424,7 @@ export class FactoryOrchestrator {
     return { effect, replay: false };
   }
 
-  /** Record the remote result of a journaled effect. */
-  async confirmEffect(
+  private async confirmEffect(
     id: string,
     kind: FactoryRunEffect['kind'],
     result: FactoryEffectResult,

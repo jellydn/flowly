@@ -203,7 +203,7 @@ export function withGitHubRunMirror(
     listByRepository: (repository) => authority.listByRepository(repository),
     async createOrGet(run) {
       const result = await authority.createOrGet(run);
-      await mirror(result.run);
+      if (result.created) await mirror(result.run);
       return result;
     },
     async save(run, expectedVersion) {

@@ -14,7 +14,6 @@ import {
   FactoryEffectConflictError,
   FactoryLeaseHeldError,
   FactoryLeaseLostError,
-  runJournaledEffect,
   type FactoryOrchestrator,
 } from './orchestrator.ts';
 import { FactoryWorkspaceFencedError, workspaceIdFor } from './workspace-lifecycle.ts';
@@ -56,7 +55,7 @@ export type FactoryGitMutator = {
   push(workspace: FactoryGitWorkspace, commitSha: string): Promise<void>;
   isPristine(workspace: FactoryGitWorkspace, commitSha: string): Promise<boolean>;
   /** The commit of the workspace branch on the remote, or null when the branch is absent. */
-  remoteBranchSha?(workspace: FactoryGitWorkspace): Promise<string | null>;
+  remoteBranchSha(workspace: FactoryGitWorkspace): Promise<string | null>;
   complete?(id: string, fence?: number): Promise<void>;
   fail?(id: string, fence?: number): Promise<void>;
 };
@@ -348,8 +347,7 @@ async function pushJournaled(
   workspace: FactoryGitWorkspace,
   commitSha: string,
 ): Promise<void> {
-  await runJournaledEffect(
-    orchestrator,
+  await orchestrator.runEffect(
     runId,
     { kind: 'push', branch: workspace.branch, commitSha },
     {
@@ -358,11 +356,6 @@ async function pushJournaled(
         return {};
       },
       async reconcile() {
-        if (!git.remoteBranchSha) {
-          throw new Error(
-            `Factory run ${runId} cannot read ${workspace.branch} to reconcile a push.`,
-          );
-        }
         const remote = await git.remoteBranchSha(workspace);
         if (remote === null) return null;
         if (remote === commitSha) return {};

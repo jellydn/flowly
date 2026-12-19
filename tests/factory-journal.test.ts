@@ -72,7 +72,7 @@ describe('SqliteFactoryRunStore', () => {
         'verifying',
       );
       // The old lease expired; no other process has claimed the run yet.
-      assert.deepEqual(await worker(databasePath, { op: 'push-intent', ...old, now: later }), {
+      assert.deepEqual(await worker(databasePath, { op: 'push', ...old, now: later }), {
         ok: false,
         error: 'FactoryLeaseLostError',
       });
@@ -82,14 +82,14 @@ describe('SqliteFactoryRunStore', () => {
         value: 2,
       });
       // By its own clock the old lease is still live, but the journal has the new holder.
-      assert.deepEqual(await worker(databasePath, { op: 'push-intent', ...old, now: start + 1 }), {
+      assert.deepEqual(await worker(databasePath, { op: 'push', ...old, now: start + 1 }), {
         ok: false,
         error: 'FactoryLeaseLostError',
       });
-      assert.deepEqual(
-        await worker(databasePath, { op: 'push-intent', ...fresh, commitSha: COMMIT }),
-        { ok: true, value: 2 },
-      );
+      assert.deepEqual(await worker(databasePath, { op: 'push', ...fresh, commitSha: COMMIT }), {
+        ok: true,
+        value: 2,
+      });
     });
   });
 

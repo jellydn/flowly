@@ -151,6 +151,29 @@ describe('runControlledImplementation', () => {
     );
   });
 
+  test('a failed push keeps its own error when the remote cannot be read either', async () => {
+    const { orchestrator, run } = await plannedRun();
+    const git = {
+      ...fakeGit([]),
+      push: async () => {
+        throw new Error('push: connection reset');
+      },
+      remoteBranchSha: async () => {
+        throw new Error('ls-remote: connection reset');
+      },
+    };
+    await assert.rejects(
+      runControlledImplementation(run, {
+        orchestrator,
+        git,
+        verifier: { run: async (commands) => commands.map((command) => commandResult(command, 0)) },
+        implementer: { implement: async () => {} },
+      }),
+      /push: connection reset/,
+    );
+    assert.equal((await orchestrator.get(run.id)).effects?.[0]?.status, 'uncertain');
+  });
+
   test('a remote branch at another commit stops the run before it pushes', async () => {
     const store = new MemoryFactoryRunStore();
     const { orchestrator, run } = await plannedRun(store);

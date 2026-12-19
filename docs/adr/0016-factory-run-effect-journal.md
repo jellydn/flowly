@@ -41,7 +41,7 @@ recorded".
    checks the lease on the snapshot at `expectedVersion`. A reclaim changes the
    version, so a stale worker's save fails. A push intent also needs the
    caller's live lease, so an attempt whose lease expired cannot start a push.
-3. **Remote effects go through the journal.** `runJournaledEffect` records an
+3. **Remote effects go through the journal.** `FactoryOrchestrator.runEffect` records an
    `uncertain` intent before the call and a `confirmed` result after it. The
    push intent names the branch and the exact commit. The draft-PR intent names
    the branch, and the run marker in the PR body identifies the PR. After a
@@ -53,8 +53,13 @@ recorded".
    - Any other result, such as another commit on the branch or an unowned
      draft, stops the run with `FactoryEffectConflictError`.
 
-   The API has three parts: `recordEffectIntent`, `confirmEffect`, and
-   `runJournaledEffect`. Later stages that add remote effects use them.
+   `runEffect(id, intent, { perform, reconcile })` is the only entry point, so
+   a caller cannot journal an intent without the confirm step. The journal keeps
+   one entry per effect kind. A later stage that needs a second effect of one
+   kind, such as a repair push of a new commit, must extend that key first.
+   A capability check that does not depend on the remote runs before the intent,
+   so a denied call leaves no `uncertain` entry.
+
 4. **The GitHub comment is a mirror in journal mode.** `withGitHubRunMirror`
    copies each saved snapshot to the issue comment so people can see the run on
    GitHub. The comment is not a lock, and nothing reads it back in this mode. A

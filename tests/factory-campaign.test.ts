@@ -365,6 +365,9 @@ describe('migration campaign approval and execution', () => {
         async isPristine() {
           return true;
         },
+        async remoteBranchSha() {
+          return null;
+        },
       },
       implementer: {
         async implement({ plan }) {

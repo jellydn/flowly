@@ -12,7 +12,7 @@ type Operation =
   | { op: 'race'; runId: string; name: string; barrier: string }
   | { op: 'claim' | 'resume-verification'; runId: string; holder: string; now: number }
   | { op: 'implement'; runId: string; holder: string; now: number; commitSha: string }
-  | { op: 'push-intent'; runId: string; holder: string; now: number; commitSha: string };
+  | { op: 'push'; runId: string; holder: string; now: number; commitSha: string };
 
 const [databasePath, input] = process.argv.slice(2);
 const operation = JSON.parse(input!) as Operation;
@@ -58,14 +58,15 @@ async function run(operation: Operation): Promise<unknown> {
           commands: [],
         })
       ).state;
-    case 'push-intent': {
+    case 'push': {
       const run = await orchestrator.get(operation.runId);
-      const { effect } = await orchestrator.recordEffectIntent(operation.runId, {
-        kind: 'push',
-        branch: run.branch!,
-        commitSha: operation.commitSha,
-      });
-      return effect.attempt;
+      // The intent is journaled before perform, so a fenced worker never reaches it.
+      await orchestrator.runEffect(
+        operation.runId,
+        { kind: 'push', branch: run.branch!, commitSha: operation.commitSha },
+        { perform: async () => ({}), reconcile: async () => null },
+      );
+      return (await orchestrator.get(operation.runId)).effects?.[0]?.attempt;
     }
   }
 }

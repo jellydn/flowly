@@ -5,7 +5,7 @@
  */
 
 import type { FactoryProgressPublisher } from './intake.ts';
-import { runJournaledEffect, type FactoryOrchestrator } from './orchestrator.ts';
+import type { FactoryOrchestrator } from './orchestrator.ts';
 import type { FactoryDraftPrPublisher } from './publisher.ts';
 import {
   type CriterionJudgment,
@@ -74,8 +74,7 @@ export async function runIndependentReviewAndPublish(
       stageCapabilitiesFromAudit(reviewed.capabilities, 'publisher'),
     );
     // An uncertain publication is reconciled by this run's marker on the branch's draft PRs.
-    const effect = await runJournaledEffect(
-      dependencies.orchestrator,
+    const result = await dependencies.orchestrator.runEffect(
       reviewed.id,
       { kind: 'draft-pr', branch: reviewed.branch },
       {
@@ -92,7 +91,7 @@ export async function runIndependentReviewAndPublish(
         },
       },
     );
-    prNumber = effect.prNumber!;
+    prNumber = result.prNumber!;
   } catch (error) {
     await dependencies.orchestrator.applyAutonomyEvent(
       reviewed.id,
