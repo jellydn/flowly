@@ -152,7 +152,7 @@
 **No enforced coverage percentage:**
 
 - Files: `package.json`, `tests/`
-- Risk: 54 test files cover core behavior, but no statement or branch threshold detects untested additions.
+- Risk: The test files cover core behavior, but no statement or branch threshold detects untested additions.
 - Priority: Medium. Add coverage only with reviewed exclusions so generated fixtures and integration adapters do not distort the signal.
 
 **No real provider, GitHub, or hosted Actions E2E test:**
