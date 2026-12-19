@@ -82,7 +82,7 @@ const REMOVED_LISTINGS = [
   { file: ARCHITECTURE, pattern: /^\|\s*\[\d{4}/m, what: 'an ADR Decisions table row' },
   { file: LANDING, pattern: /doc-card-type">ADR \d{4}/, what: 'a doc-card for one ADR' },
   { file: README, pattern: /records \(\d{4}[–-]/, what: 'an ADR number range' },
-  { file: STRUCTURE, pattern: /\d{4}[–-]\d{4}/, what: 'an ADR number range' },
+  { file: STRUCTURE, pattern: /`adr\/` \(\d{4}[–-]/, what: 'an ADR number range' },
   { file: STRUCTURE, pattern: /\(\d+ files|\d+ `\.test\.ts`/, what: 'a test file count' },
   { file: TESTING, pattern: /# \d+ test files/, what: 'a test file count' },
 ];
