@@ -21,6 +21,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0011](./0011-projects-and-runners.md)           | Project identity and risk-based local and VPS runners        | Proposed |
 | [0012](./0012-experimental-sprite-executor.md)   | Experimental opt-in Fly.io Sprite executor                   | Rejected |
 | [0013](./0013-shared-state-store-concurrency.md) | Concurrency contract for shared state stores                 | Accepted |
+| [0015](./0015-sandboxed-native-verification.md)  | Sandboxed native verification                                | Accepted |
 
 ## Codebase map
 
@@ -43,7 +44,7 @@ documentation systems stay consistent.
 ## Creating a new ADR
 
 ```bash
-cp docs/adr/template.md docs/adr/0014-your-title.md
+cp docs/adr/template.md docs/adr/0016-your-title.md
 # fill in Context / Decision / Consequences, then add it to the index
 # and cross-link it from .planning/codebase/ARCHITECTURE.md
 ```
