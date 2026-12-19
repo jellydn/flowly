@@ -42,6 +42,9 @@ export async function runCampaignCommand(
   });
   const [command, target] = positionals;
   if (!target || positionals.length > 2) throw new Error(CAMPAIGN_USAGE);
+  if (command !== 'approve' && (values.digest !== undefined || values.by !== undefined)) {
+    throw new Error('--digest and --by apply only to approve.');
+  }
   const { store } = dependencies;
 
   if (command === 'create') {

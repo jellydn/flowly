@@ -47,12 +47,17 @@ export type FactoryStageDependencies = Omit<
 
 export async function createFactoryDependencies(
   env: NodeJS.ProcessEnv,
-  options: { client: GitHubClient; workspaceEvents?: FactoryWorkspaceManagerOptions['events'] },
+  options: {
+    client: GitHubClient;
+    /** The owner/repo the caller already checked; it names the workspace root and lifecycle records. */
+    repository: string;
+    workspaceEvents?: FactoryWorkspaceManagerOptions['events'];
+  },
 ) {
   const repositoryPath = env.REPOSITORY_PATH ?? process.cwd();
   const workspaceRoot =
     env.FACTORY_WORKSPACE_ROOT ??
-    path.join(os.tmpdir(), 'flowly-factory', env.GITHUB_REPOSITORY!.replace('/', '-'));
+    path.join(os.tmpdir(), 'flowly-factory', options.repository.replace('/', '-'));
   const model =
     env.FACTORY_MODEL ??
     env.REPO_ASSISTANT_MODEL ??
@@ -71,7 +76,7 @@ export async function createFactoryDependencies(
       env.FACTORY_WORKSPACE_STORE ?? path.join(workspaceRoot, '.lifecycle'),
     ),
     workspaceRoot,
-    repositoryId: env.GITHUB_REPOSITORY!,
+    repositoryId: options.repository,
     events: options.workspaceEvents,
   });
   await git.collectGarbage();
@@ -106,7 +111,10 @@ export async function createFactoryDependencies(
     manualConfirmation: parseManualConfirmation(env.FACTORY_CONFIRM_BOUNDARY),
   };
 
-  /** The default local executor; its publisher only opens draft PRs. */
+  /**
+   * The default local executor; its publisher only opens draft PRs. It is a
+   * function so the smolvm path never builds these GitHub-writing parts.
+   */
   const localExecutor = (): Omit<FactoryExecutorDependencies, 'orchestrator'> => ({
     progress: createIssueCommentProgress(options.client),
     git,

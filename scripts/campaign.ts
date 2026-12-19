@@ -44,6 +44,7 @@ async function main(): Promise<void> {
       }
       const factory = await createFactoryDependencies(process.env, {
         client: GitHubClient.fromEnv(process.env),
+        repository: campaign.manifest.repository,
       });
       return createFactoryMigrationBatchExecutor(store, {
         ...factory.stages,

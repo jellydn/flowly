@@ -105,6 +105,7 @@ async function main(): Promise<void> {
   const events = new StoredFactoryEventLog(store, task.repository);
   const factory = await createFactoryDependencies(process.env, {
     client,
+    repository: process.env.GITHUB_REPOSITORY!,
     workspaceEvents: workspaceEventsToLog(events),
   });
   const executorDependencies: FactoryExecutorDependencies = smolvmConfig

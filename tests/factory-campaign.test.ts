@@ -458,13 +458,8 @@ async function writeManifest(directory: string): Promise<string> {
 }
 
 function campaignCli(args: string[], env: NodeJS.ProcessEnv) {
-  return promisify(execFile)(
-    process.execPath,
-    ['--import', 'tsx', 'scripts/campaign.ts', ...args],
-    {
-      env,
-    },
-  );
+  const script = path.join(import.meta.dirname, '..', 'scripts', 'campaign.ts');
+  return promisify(execFile)(process.execPath, ['--import', 'tsx', script, ...args], { env });
 }
 
 /** Deterministic factory stages: no model, Git, or GitHub calls. */
