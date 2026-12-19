@@ -382,6 +382,9 @@ function pipelineDependencies(store: MemoryFactoryRunStore): FactoryPipelineDepe
       async isPristine() {
         return true;
       },
+      async remoteBranchSha() {
+        return null;
+      },
     },
     implementer: { async implement() {} },
     verifier: {

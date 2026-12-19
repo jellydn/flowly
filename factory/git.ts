@@ -150,6 +150,24 @@ export class FactoryGitAdapter {
     );
   }
 
+  async remoteBranchSha(workspace: FactoryGitWorkspace): Promise<string | null> {
+    const sourceRepository = await realpath(this.options.sourceRepository);
+    const sourceRemoteUrl = (
+      await this.execGit(['remote', 'get-url', this.remote], sourceRepository)
+    ).stdout.trim();
+    await this.assertWorkspace(workspace, sourceRemoteUrl);
+    const line = (
+      await this.execGit(
+        ['ls-remote', '--heads', this.remote, `refs/heads/${workspace.branch}`],
+        workspace.path,
+      )
+    ).stdout.trim();
+    if (!line) return null;
+    const sha = line.split(/\s/)[0]!;
+    assertCommitSha(sha);
+    return sha;
+  }
+
   async commitAndPush(workspace: FactoryGitWorkspace, message: string): Promise<FactoryCommit> {
     const commit = await this.commit(workspace, message);
     await this.push(workspace, commit.commitSha);
