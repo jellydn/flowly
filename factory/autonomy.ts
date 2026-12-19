@@ -41,6 +41,13 @@ export const factoryAutonomyPolicySchema = v.object({
     }),
     {},
   ),
+  // #193 caps automatic repair at three rounds; a person must decide after that.
+  repair: v.optional(
+    v.object({
+      maxRounds: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(3)),
+      maxSpendUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
+    }),
+  ),
 });
 
 export function parseFactoryAutonomyPolicy(value: unknown): FactoryAutonomyPolicy {
@@ -168,8 +175,9 @@ export function applyFactoryAutonomyEvent(
 
 /**
  * One history entry per run attempt (ADR 0021): each earlier attempt of a
- * retried run counts as its own outcome, with its own autonomy events and
- * start time, so a retry erases no evidence and no demotion.
+ * retried run, and each earlier repair round (ADR 0024), counts as its own
+ * outcome, with its own autonomy events and start time, so a retry or a
+ * repair erases no evidence and no demotion.
  */
 export function factoryRunAttemptHistory(run: FactoryRun): FactoryRun[] {
   const attempts = run.previousAttempts ?? [];
@@ -186,6 +194,7 @@ export function factoryRunAttemptHistory(run: FactoryRun): FactoryRun[] {
     failure: attempt.failure,
     branch: attempt.branch,
     implementation: attempt.implementation,
+    review: attempt.review,
     autonomy: attempt.autonomy,
     autonomyEvents: attempt.autonomyEvents,
   }));

@@ -17,5 +17,8 @@
     "review-failure": "implement-and-verify",
     "security-failure": "plan-only",
     "publication-failure": "implement-and-verify"
+  },
+  "repair": {
+    "maxRounds": 2
   }
 }

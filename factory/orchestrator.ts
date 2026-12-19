@@ -20,6 +20,7 @@ import {
   type FactoryAutonomyEvent,
   type FactoryAutonomyPolicy,
   type FactoryManualConfirmation,
+  type FactoryRepairRequest,
   type FactoryRunEffect,
   type FactoryRunExecution,
 } from './types.ts';
@@ -135,10 +136,12 @@ export class FactoryOrchestrator {
       failure: run.failure,
       branch: run.branch,
       implementation: run.implementation,
+      review: run.review,
       autonomy: run.autonomy,
       autonomyEvents: run.autonomyEvents,
       implementationLease: run.implementationLease,
       execution: run.execution,
+      repair: run.repair,
     };
     return this.save({
       ...run,
@@ -147,10 +150,80 @@ export class FactoryOrchestrator {
       previousAttempts: [...(run.previousAttempts ?? []), previous],
       failure: undefined,
       implementation: undefined,
+      // A run stopped by the repair limit after review must be reviewed again.
+      review: undefined,
       autonomy: undefined,
       autonomyEvents: undefined,
       capabilities: undefined,
       execution: undefined,
+      // An operator retry starts a new repair budget.
+      repair: undefined,
+    });
+  }
+
+  /**
+   * Start a repair round on the same run (ADR 0024). The round that failed its
+   * check or review moves to `previousAttempts` with its outcome and `event`,
+   * so later runs count it (ADR 0019). The next attempt starts at `planned` on
+   * its own branch, under the same autonomy audit and lease rules, and the
+   * implementer gets only `request` as new evidence.
+   */
+  async repair(
+    id: string,
+    request: FactoryRepairRequest,
+    event: FactoryAutonomyEvent,
+  ): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['failed', 'reviewing'], []);
+    if (request.round !== (run.repair?.round ?? 0) + 1) {
+      throw new Error(`Factory run ${id} cannot start repair round ${request.round}.`);
+    }
+    const attempt = factoryRunAttempt(run);
+    const previous: FactoryRunAttempt = {
+      attempt,
+      retriedAt: this.now(),
+      failure: run.failure,
+      branch: run.branch,
+      implementation: run.implementation,
+      review: run.review,
+      autonomy: run.autonomy,
+      autonomyEvents: [...new Set([...(run.autonomyEvents ?? []), event])],
+      implementationLease: run.implementationLease,
+      execution: run.execution,
+      repair: run.repair,
+    };
+    return this.save({
+      ...run,
+      state: 'planned',
+      branch: factoryBranch(run.task.issueNumber, run.task.title, run.task.campaign, attempt + 1),
+      previousAttempts: [...(run.previousAttempts ?? []), previous],
+      repair: request,
+      failure: undefined,
+      implementation: undefined,
+      review: undefined,
+      autonomyEvents: undefined,
+      execution: undefined,
+    });
+  }
+
+  /** Stop the repair loop at its round or spend limit: the run fails and publishes nothing. */
+  async stopRepair(id: string, reason: string): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['failed', 'reviewing'], []);
+    if (run.state === 'failed' && run.failure === reason) return run;
+    return this.save({ ...run, state: 'failed', failure: reason });
+  }
+
+  /**
+   * Continue a `needs-input` run after a person answered by editing the issue
+   * (goal fact F18). The same run goes back to `queued` with the new issue
+   * text, so classification runs again and no second run or PR appears.
+   */
+  async answer(id: string, task: Pick<FactoryTask, 'title' | 'body'>): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['needs-input'], []);
+    return this.save({
+      ...run,
+      task: { ...run.task, title: task.title, body: task.body },
+      state: 'queued',
+      classification: undefined,
     });
   }
 
@@ -399,7 +472,7 @@ export class FactoryOrchestrator {
       // The same commit may be verified again after a restart, with new results.
       if (
         run.implementation &&
-        isDeepStrictEqual(withoutResults(run.implementation), withoutResults(implementation))
+        isDeepStrictEqual(committedPart(run.implementation), committedPart(implementation))
       ) {
         return this.save({ ...run, implementation });
       }
@@ -610,15 +683,16 @@ export function planningLeaseExpired(run: FactoryRun, now = Date.now()): boolean
   return now - startedAt >= PLANNING_LEASE_MS;
 }
 
-function isVersionConflict(error: unknown): boolean {
-  return error instanceof Error && error.message.includes('changed concurrently');
+/** The part of an implementation result that a new verification cannot change. */
+function committedPart(implementation: ImplementationResult): Partial<ImplementationResult> {
+  return {
+    workspaceId: implementation.workspaceId,
+    commitSha: implementation.commitSha,
+    changedFiles: implementation.changedFiles,
+    costUsd: implementation.costUsd,
+  };
 }
 
-/** The implementation identity, without the verification results that a restart may replace. */
-function withoutResults({
-  commands: _commands,
-  evidence: _evidence,
-  ...identity
-}: ImplementationResult): Omit<ImplementationResult, 'commands' | 'evidence'> {
-  return identity;
+function isVersionConflict(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('changed concurrently');
 }
