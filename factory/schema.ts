@@ -10,11 +10,11 @@ import {
 } from './types.ts';
 
 /**
- * A branch name that Git accepts as a ref (`git check-ref-format --branch`
- * rules) and that `git checkout` cannot read as an option or a revision range.
+ * A branch name that Git accepts as `refs/heads/<name>` (`git check-ref-format`)
+ * and that `git checkout` cannot read as an option or a revision range.
  */
 export const FACTORY_BASE_BRANCH_PATTERN =
-  /^(?!-)(?!\.)(?!@$)(?!.*(?:\.\.|\/\/|\/\.|@\{|\.lock\/))[^\p{Cc} ~^:?*[\\]+(?<![/.]|\.lock)$/u;
+  /^(?!-)(?!\.)(?!.*(?:\.\.|\/\/|\/\.|@\{|\.lock\/))[^\p{Cc} ~^:?*[\\]+(?<![/.]|\.lock)$/u;
 const GIT_SHA_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 const factoryRunStateSchema = v.picklist(

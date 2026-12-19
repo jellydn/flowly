@@ -27,8 +27,8 @@ executor recorded a base SHA, in `execution`.
 1. **Resolve the base branch once, at the entrypoint.** `resolveFactoryBaseBranch`
    in `factory/dispatch.ts` takes `FACTORY_BASE_BRANCH`, else
    `repository.default_branch` from the `issues.labeled` payload, else `main`.
-   It accepts the names `git check-ref-format --branch` accepts and rejects a
-   name that Git could read as an option or a revision range.
+   It accepts the names Git accepts as `refs/heads/<name>` and rejects a name
+   that Git could read as an option or a revision range.
 2. **One value feeds clone, diff, and PR.** `scripts/run-factory.ts` passes
    `origin/<branch>` as the pipeline `baseRef` and `<branch>` as the publisher's
    `baseBranch`. The diff and the draft PR read the base that the attempt
