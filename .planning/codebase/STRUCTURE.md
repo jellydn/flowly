@@ -23,7 +23,7 @@ flowly/
 ├── demo/              # Feature-oriented runnable examples
 ├── docs/              # Hand-maintained docs page + ADRs
 ├── skills/            # Flue skills (analyzing-repositories)
-├── tests/             # Node test-runner tests (63 files + helpers)
+├── tests/             # Node test-runner tests + helpers
 ├── .planning/         # Codebase map + internal planning docs
 ├── .github/workflows/ # CI + event-router/review/factory workflow + examples
 ├── sandbox.ts         # Empty toolset replacing default FS/shell tools
@@ -73,7 +73,7 @@ flowly/
 **`factory/`:**
 
 - Purpose: Typed issue-to-PR state, trusted implementation/review/publication boundaries, autonomy policy, and multi-batch migration campaigns
-- Contains: `types.ts`, `schema.ts`, `store.ts`, `run-state-store.ts`, `sqlite-store.ts`, `orchestrator.ts`, `autonomy.ts`, `capabilities.ts`, `capability-guard.ts`, `workspace-lifecycle.ts`, `workspace-store.ts`, `events.ts`, `campaign-types.ts`, `campaign-schema.ts`, `campaign-store.ts`, `campaign.ts`, `campaign-run.ts`, `intake.ts`, `plan.ts`, `run.ts`, `dispatch.ts`, `defaults.ts`, `model.ts`, `model-adapters.ts`, `agent-implementer.ts`, `candidate-copy.ts`, `git.ts`, `implementation.ts`, `verification.ts`, `sandbox-verifier.ts`, `trusted-checks.ts`, `execution.ts`, `smolvm.ts`, `smolvm-sandbox.ts`, `smolvm-verifier.ts`, `smolvm-implementer.ts`, `tree-import.ts`, `review.ts`, `publisher.ts`, `pipeline.ts`
+- Contains: `types.ts`, `schema.ts`, `store.ts`, `run-state-store.ts`, `sqlite-store.ts`, `orchestrator.ts`, `autonomy.ts`, `capabilities.ts`, `capability-guard.ts`, `workspace-lifecycle.ts`, `workspace-store.ts`, `events.ts`, `metrics.ts`, `campaign-types.ts`, `campaign-schema.ts`, `campaign-store.ts`, `campaign.ts`, `campaign-run.ts`, `intake.ts`, `plan.ts`, `run.ts`, `dispatch.ts`, `defaults.ts`, `model.ts`, `model-adapters.ts`, `agent-implementer.ts`, `candidate-copy.ts`, `git.ts`, `implementation.ts`, `verification.ts`, `sandbox-verifier.ts`, `trusted-checks.ts`, `execution.ts`, `smolvm.ts`, `smolvm-sandbox.ts`, `smolvm-verifier.ts`, `smolvm-implementer.ts`, `tree-import.ts`, `review.ts`, `publisher.ts`, `pipeline.ts`
 - Key files: `orchestrator.ts` (monotonic transitions + atomic event append), `autonomy.ts` (evidence-based gates), `capabilities.ts` and `capability-guard.ts` (least-capability manifests), `workspace-lifecycle.ts` and `workspace-store.ts` (run-owned workspace persistence/GC), `events.ts` (append-only events and projections), `run.ts` (pipeline), `git.ts` (trusted Git mutation), `campaign.ts` and `campaign-run.ts` (approved migration batches)
 
 **`github/`:**
@@ -91,7 +91,7 @@ flowly/
 **`scripts/`:**
 
 - Purpose: CI entrypoints and local operator CLIs
-- Contains: `review-pr.ts`, `run-factory.ts`, `smolvm-e2e.ts`, `factory.ts`, `route-event.ts`, `flowly-eval.ts`, `flue-eval.ts` (compatibility), `eval-dashboard.ts`, `eval-share.ts`, `eval-share-server.ts`, `eval-recommend.ts`, `memory.ts`, `project.ts`, `ops-digest.ts`, `publish-ops-digest.ts`, `check-doc-tree.ts`, `verify-owner-checks.ts`
+- Contains: `review-pr.ts`, `run-factory.ts`, `smolvm-e2e.ts`, `factory.ts`, `route-event.ts`, `flowly-eval.ts`, `flue-eval.ts` (compatibility), `eval-dashboard.ts`, `eval-share.ts`, `eval-share-server.ts`, `eval-recommend.ts`, `memory.ts`, `project.ts`, `ops-digest.ts`, `publish-ops-digest.ts`, `check-doc-tree.ts`, `verify-owner-checks.ts`, `adr-index.ts`
 - Key files: `review-pr.ts`, `route-event.ts`, `run-factory.ts`, `flowly-eval.ts`, `memory.ts`
 
 **`ops-digest/`:**
@@ -115,13 +115,13 @@ flowly/
 **`docs/`:**
 
 - Purpose: Hand-maintained docs
-- Contains: `index.html`, `ops-digest.md`, `factory-run-journal.md`, `flows/` (usage flows by starting point: new project, GitHub issues, Sentry errors, local checkout), `research/` (software factory comparison, current-state audit, security analysis, target/MVP, roadmap, VPS/provider evidence, and pinned upstream evidence), `adr/` (0001–0020, README, template), `goals/` (goal packages with goal, facts, plan, and Plannotator interview and fact-review JSON), `showcase/` (three-page product showcase: `showcase/index.html`, `showcase/features.html`, `showcase/how-it-works.html`, `showcase/styles.css`, `showcase/favicon.svg`), favicon package (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `site.webmanifest`)
-- Key files: `index.html`, `adr/README.md`, and the indexed ADRs `0001`–`0020`
+- Contains: `index.html`, `ops-digest.md`, `factory-run-journal.md`, `flows/` (usage flows by starting point: new project, GitHub issues, Sentry errors, local checkout), `research/` (software factory comparison, current-state audit, security analysis, target/MVP, roadmap, VPS/provider evidence, and pinned upstream evidence), `adr/` (numbered records, README, template), `goals/` (goal packages with goal, facts, plan, and Plannotator interview and fact-review JSON), `showcase/` (three-page product showcase: `showcase/index.html`, `showcase/features.html`, `showcase/how-it-works.html`, `showcase/styles.css`, `showcase/favicon.svg`), favicon package (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `site.webmanifest`)
+- Key files: `index.html`, `adr/README.md`; `npm run adr:list` prints the ADR index
 
 **`tests/`:**
 
 - Purpose: All automated tests (single directory, not co-located)
-- Contains: 63 `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests)
+- Contains: `.test.ts` files + `helpers.ts` (fixture builders, tool invocation) + `factory-journal-worker.ts` (child process for the run journal race tests)
 - Key files: `helpers.ts`, `event-router.test.ts`, `bench-runner.test.ts`
 
 ## Key File Locations
@@ -135,7 +135,7 @@ flowly/
 - `scripts/route-event.ts`: CI event-router entrypoint
 - `scripts/run-factory.ts`: production issue-to-draft-PR pipeline entrypoint
 - `scripts/verify-owner-checks.ts`: runs the owner mandatory checks of a clone through the factory verifier, without a model or token (CI `owner-checks` job)
-- `scripts/factory.ts`: read-only factory run list/show/timeline/explain CLI
+- `scripts/factory.ts`: factory run list/show/timeline/explain CLI, outcome `metrics`, and operator `intervention` events
 - `scripts/smolvm-e2e.ts`: manual end-to-end check of `FLOWLY_EXECUTOR=smolvm` on a Mac (demo repository, stops before push)
 - `scripts/flowly-eval.ts`: benchmark CLI; `scripts/flue-eval.ts` is the legacy entrypoint
 - `scripts/memory.ts`: local repository-instinct inspection and trusted status mutation CLI
@@ -163,6 +163,7 @@ flowly/
 - `factory/capabilities.ts`: built-in stage profiles and restrict-only overlays
 - `factory/workspace-lifecycle.ts`: allocation, resume checks, retention, and GC
 - `factory/events.ts`: append-only run events, projections, and explanations
+- `factory/metrics.ts`: pure outcome accounting for the five milestone measures
 - `factory/campaign.ts`: migration inventory, ordering, batching, and plan approval
 - `factory/campaign-run.ts`: resumable batch execution through the factory pipeline
 - `factory/git.ts`: trusted factory Git mutation boundary
