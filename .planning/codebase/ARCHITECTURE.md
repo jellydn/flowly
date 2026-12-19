@@ -267,8 +267,8 @@ See [`docs/adr/README.md`](../../docs/adr/README.md) for conventions and how to 
 **`scripts/factory.ts`:**
 
 - Location: `scripts/factory.ts`
-- Triggers: `npm run factory -- runs list|show|timeline|explain`, `metrics`, `intervention`
-- Responsibilities: read stored factory events and print run projections or explanations; compute outcome metrics with `factory/metrics.ts`; append only `operator.intervened` events, never another run change
+- Triggers: `npm run factory -- runs list|show|timeline|explain|retry|decide`, `metrics`, `intervention`
+- Responsibilities: read stored factory events and print run projections or explanations; compute outcome metrics with `factory/metrics.ts`; start a retry attempt (ADR 0021), record an audited criterion decision (ADR 0030), and append `operator.intervened` events
 
 **`scripts/flowly-eval.ts`:**
 
