@@ -37,8 +37,8 @@ const classificationSchema = v.object({
 // ADR 0030: the trusted evidence that can decide each criterion.
 const acceptanceCriterionSchema = v.object({
   description: v.string(),
-  checks: v.optional(v.array(v.string())),
-  artifacts: v.optional(v.array(v.string())),
+  checks: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  artifacts: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
   manualReview: v.optional(v.boolean()),
 });
 
