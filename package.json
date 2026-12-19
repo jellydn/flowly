@@ -9,6 +9,7 @@
     "check": "npm run typecheck && npm test && npm run check:eval && npm run build && npm run check:docs",
     "check:eval": "tsx scripts/flowly-eval.ts gate eval/suites/sample.json --no-save",
     "check:docs": "tsx scripts/check-doc-tree.ts",
+    "adr:list": "tsx scripts/adr-index.ts",
     "start": "flue run agents/repo-assistant.ts",
     "review-pr": "node --import tsx scripts/review-pr.ts",
     "run-factory": "node --import tsx scripts/run-factory.ts",
