@@ -73,7 +73,7 @@ flowly/
 **`factory/`:**
 
 - Purpose: Typed issue-to-PR state, trusted implementation/review/publication boundaries, autonomy policy, and multi-batch migration campaigns
-- Contains: `types.ts`, `schema.ts`, `store.ts`, `run-state-store.ts`, `sqlite-store.ts`, `orchestrator.ts`, `autonomy.ts`, `capabilities.ts`, `capability-guard.ts`, `workspace-lifecycle.ts`, `workspace-store.ts`, `events.ts`, `metrics.ts`, `usage.ts`, `criterion-evidence.ts`, `campaign-types.ts`, `campaign-schema.ts`, `campaign-store.ts`, `campaign.ts`, `campaign-run.ts`, `intake.ts`, `plan.ts`, `run.ts`, `dispatch.ts`, `defaults.ts`, `model.ts`, `model-adapters.ts`, `agent-implementer.ts`, `candidate-copy.ts`, `git.ts`, `implementation.ts`, `verification.ts`, `sandbox-verifier.ts`, `trusted-checks.ts`, `github-checks.ts`, `execution.ts`, `smolvm.ts`, `smolvm-sandbox.ts`, `smolvm-verifier.ts`, `smolvm-implementer.ts`, `tree-import.ts`, `review.ts`, `publisher.ts`, `pipeline.ts`
+- Contains: `types.ts`, `schema.ts`, `store.ts`, `run-state-store.ts`, `sqlite-store.ts`, `orchestrator.ts`, `autonomy.ts`, `capabilities.ts`, `capability-guard.ts`, `workspace-lifecycle.ts`, `workspace-store.ts`, `events.ts`, `metrics.ts`, `usage.ts`, `criterion-evidence.ts`, `campaign-types.ts`, `campaign-schema.ts`, `campaign-store.ts`, `campaign.ts`, `campaign-run.ts`, `campaign-command.ts`, `intake.ts`, `plan.ts`, `run.ts`, `dispatch.ts`, `defaults.ts`, `model.ts`, `model-adapters.ts`, `agent-implementer.ts`, `candidate-copy.ts`, `git.ts`, `implementation.ts`, `verification.ts`, `sandbox-verifier.ts`, `trusted-checks.ts`, `github-checks.ts`, `execution.ts`, `smolvm.ts`, `smolvm-sandbox.ts`, `smolvm-verifier.ts`, `smolvm-implementer.ts`, `tree-import.ts`, `review.ts`, `publisher.ts`, `pipeline.ts`
 - Key files: `orchestrator.ts` (monotonic transitions + atomic event append), `autonomy.ts` (evidence-based gates), `capabilities.ts` and `capability-guard.ts` (least-capability manifests), `workspace-lifecycle.ts` and `workspace-store.ts` (run-owned workspace persistence/GC), `events.ts` (append-only events and projections), `run.ts` (pipeline), `git.ts` (trusted Git mutation), `campaign.ts` and `campaign-run.ts` (approved migration batches)
 
 **`github/`:**
@@ -91,7 +91,7 @@ flowly/
 **`scripts/`:**
 
 - Purpose: CI entrypoints and local operator CLIs
-- Contains: `review-pr.ts`, `run-factory.ts`, `smolvm-e2e.ts`, `factory.ts`, `route-event.ts`, `flowly-eval.ts`, `flue-eval.ts` (compatibility), `eval-dashboard.ts`, `eval-share.ts`, `eval-share-server.ts`, `eval-recommend.ts`, `memory.ts`, `project.ts`, `ops-digest.ts`, `publish-ops-digest.ts`, `check-doc-tree.ts`, `verify-owner-checks.ts`, `adr-index.ts`
+- Contains: `review-pr.ts`, `run-factory.ts`, `factory-dependencies.ts`, `smolvm-e2e.ts`, `factory.ts`, `campaign.ts`, `route-event.ts`, `flowly-eval.ts`, `flue-eval.ts` (compatibility), `eval-dashboard.ts`, `eval-share.ts`, `eval-share-server.ts`, `eval-recommend.ts`, `memory.ts`, `project.ts`, `ops-digest.ts`, `publish-ops-digest.ts`, `check-doc-tree.ts`, `verify-owner-checks.ts`, `adr-index.ts`
 - Key files: `review-pr.ts`, `route-event.ts`, `run-factory.ts`, `flowly-eval.ts`, `memory.ts`
 
 **`ops-digest/`:**
@@ -134,8 +134,10 @@ flowly/
 - `scripts/review-pr.ts`: CI review entrypoint
 - `scripts/route-event.ts`: CI event-router entrypoint
 - `scripts/run-factory.ts`: production issue-to-draft-PR pipeline entrypoint
+- `scripts/factory-dependencies.ts`: production factory wiring shared by `run-factory.ts` and `campaign.ts` (model adapters, workspace manager, trusted checks, policies, draft-only publisher)
 - `scripts/verify-owner-checks.ts`: runs the owner mandatory checks of a clone through the factory verifier, without a model or token (CI `owner-checks` job)
 - `scripts/factory.ts`: factory run list/show/timeline/explain CLI, operator `retry` and criterion `decide`, outcome `metrics`, and operator `intervention` events
+- `scripts/campaign.ts`: migration campaign operator CLI (`npm run campaign`)
 - `scripts/smolvm-e2e.ts`: manual end-to-end check of `FLOWLY_EXECUTOR=smolvm` on a Mac (demo repository, stops before push)
 - `scripts/flowly-eval.ts`: benchmark CLI; `scripts/flue-eval.ts` is the legacy entrypoint
 - `scripts/memory.ts`: local repository-instinct inspection and trusted status mutation CLI
@@ -168,6 +170,7 @@ flowly/
 - `factory/criterion-evidence.ts`: passed / failed / unverified status of each acceptance criterion from trusted evidence for the exact candidate
 - `factory/campaign.ts`: migration inventory, ordering, batching, and plan approval
 - `factory/campaign-run.ts`: resumable batch execution through the factory pipeline
+- `factory/campaign-command.ts`: create/approve/run/inspect operator command over the campaign engine
 - `factory/git.ts`: trusted factory Git mutation boundary
 - `factory/candidate-copy.ts`: metadata-free tree copies for the implementer and native verification
 - `factory/pipeline.ts`: independent review + draft PR stage
