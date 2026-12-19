@@ -184,6 +184,39 @@ describe('factory usage events', () => {
     );
   });
 
+  test('records a repair round cost the implementer reports and still passes it on', async () => {
+    const { sink, now, usageEvents } = await setup();
+    const implementer: FactoryImplementer = {
+      async implement(input) {
+        input.reportUsage?.({ costUsd: 0.25 });
+        input.reportUsage?.({ costUsd: 0.5 });
+      },
+    };
+    const spent: number[] = [];
+    await meterImplementer(implementer, {
+      model: 'openai/gpt-x',
+      executor: 'local',
+      sink,
+      now,
+    }).implement({
+      task,
+      plan: {} as ImplementationPlan,
+      workspace: { id: 'w', path: '/tmp/w', branch: 'factory/242', baseRef: 'origin/main' },
+      repair: { round: 2, reason: 'review', findings: ['Fix it.'], failedChecks: [] },
+      reportUsage: (usage) => spent.push(usage.costUsd),
+    });
+
+    const [event] = await usageEvents();
+    assert.deepEqual(spent, [0.25, 0.5]);
+    assert.equal(event?.metadata.repairRound, 2);
+    assert.deepEqual(event?.metadata.usage, {
+      model: 'openai/gpt-x',
+      cost: 0.75,
+      costSource: 'reported',
+      unknown: ['tokens'],
+    });
+  });
+
   test('records verifier compute time without a model cost', async () => {
     const { sink, now, usageEvents } = await setup();
     const verifier: FactoryVerifier = {

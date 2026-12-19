@@ -26,6 +26,8 @@ export type FactoryUsageRecord = {
   outcome: 'completed' | 'failed' | 'cancelled';
   usage?: FactoryUsage;
   compute?: FactoryCompute;
+  /** Set on an implementer run that is a repair round (ADR 0024). */
+  repairRound?: number;
 };
 
 export type FactoryUsageSink = (record: FactoryUsageRecord) => Promise<void>;
@@ -79,24 +81,43 @@ export function meterModelCall(
 }
 
 /**
- * Record executor time of each implementation attempt. The implementer agent
- * runs in a subprocess that reports no tokens, so its model cost is unknown.
+ * Record executor time of each implementation attempt, also of a repair round
+ * (ADR 0024). The cost is `reported` when the implementer reports it through
+ * `reportUsage`; the Flue subprocess reports none, so its cost is unknown.
  */
 export function meterImplementer(
   implementer: FactoryImplementer,
   options: MeterOptions & { model: string; executor: FactoryExecutor },
 ): FactoryImplementer {
   return {
-    implement: (input) =>
-      measure(
+    implement: (input) => {
+      let costUsd: number | undefined;
+      return measure(
         options,
         'implementer',
-        () => implementer.implement(input),
+        () =>
+          implementer.implement({
+            ...input,
+            reportUsage: (usage) => {
+              costUsd = (costUsd ?? 0) + usage.costUsd;
+              input.reportUsage?.(usage);
+            },
+          }),
         (_result, durationMs) => ({
-          usage: { model: options.model, costSource: 'unknown', unknown: ['tokens', 'cost'] },
+          usage:
+            costUsd === undefined
+              ? { model: options.model, costSource: 'unknown', unknown: ['tokens', 'cost'] }
+              : {
+                  model: options.model,
+                  cost: costUsd,
+                  costSource: 'reported',
+                  unknown: ['tokens'],
+                },
           compute: { executor: options.executor, durationMs },
+          ...(input.repair ? { repairRound: input.repair.round } : {}),
         }),
-      ),
+      );
+    },
     abandon: implementer.abandon && ((runId) => implementer.abandon!(runId)),
   };
 }
@@ -152,7 +173,7 @@ async function measure<T>(
   describe: (
     result: T | undefined,
     durationMs: number,
-  ) => Pick<FactoryUsageRecord, 'usage' | 'compute'>,
+  ) => Pick<FactoryUsageRecord, 'usage' | 'compute' | 'repairRound'>,
   signal?: AbortSignal,
 ): Promise<T> {
   const now = options.now ?? Date.now;
