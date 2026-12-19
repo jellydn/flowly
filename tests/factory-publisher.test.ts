@@ -35,6 +35,25 @@ describe('FactoryDraftPrPublisher', () => {
     assert.equal('mergePullRequest' in publisher, false);
   });
 
+  test('targets the base the attempt was reviewed against, not the configured one', async () => {
+    const reviewed = await reviewedRun();
+    const run = {
+      ...reviewed,
+      implementation: { ...reviewed.implementation!, baseRef: 'origin/develop' },
+    };
+    const client = fakeClient();
+    await new FactoryDraftPrPublisher(client, { baseBranch: 'main' }).publish(run);
+    assert.equal(client.created[0]?.base, 'develop');
+
+    const ours = record({ number: 97, base: 'main', body: factoryRunMarker(run.id) });
+    await assert.rejects(
+      new FactoryDraftPrPublisher(fakeClient([ours])).publish(run),
+      (error) =>
+        error instanceof FactoryEffectConflictError &&
+        /#97 targets main, but run .* was reviewed against develop/.test(error.message),
+    );
+  });
+
   test('reuses the open draft that carries this run marker', async () => {
     const run = await reviewedRun();
     const ours = record({ number: 97, body: `x\n${factoryRunMarker(run.id)}` });

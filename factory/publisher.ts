@@ -80,7 +80,7 @@ export class FactoryDraftPrPublisher {
       title: `[factory] ${run.task.title}`,
       body: renderFactoryPrBody(run),
       head: run.branch!,
-      base: this.options.baseBranch ?? 'main',
+      base: this.base(run),
     });
     if (!isReusableDraft(created)) {
       throw new Error('Factory publisher refused a non-draft pull request.');
@@ -116,6 +116,11 @@ export class FactoryDraftPrPublisher {
     }
     const marker = factoryRunMarker(run.id);
     const ours = reusable.find((pullRequest) => pullRequest.body?.includes(marker));
+    if (ours && ours.base !== this.base(run)) {
+      throw new FactoryEffectConflictError(
+        `Factory publisher refused: draft PR #${ours.number} targets ${ours.base}, but run ${run.id} was reviewed against ${this.base(run)}.`,
+      );
+    }
     if (ours) return ours;
     // A draft without this run's marker belongs to another run or predates
     // markers; Flowly cannot prove it is this run's PR, so it fails closed.
@@ -126,6 +131,13 @@ export class FactoryDraftPrPublisher {
       );
     }
     return null;
+  }
+
+  /** The base the attempt was cloned from and reviewed against (ADR 0031); older runs use the option. */
+  private base(run: FactoryRun): string {
+    return (
+      run.implementation?.baseRef?.replace(/^origin\//, '') ?? this.options.baseBranch ?? 'main'
+    );
   }
 }
 

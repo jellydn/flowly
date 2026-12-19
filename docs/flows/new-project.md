@@ -97,11 +97,12 @@ a registered project identity to intake and publication.
 Same as the [issues flow](./github-issues.md#one-time-configuration): the
 `OPENROUTER_API_KEY` secret, the `FACTORY_MODEL` variable (change the free
 default for private code), a label named `factory`, and an autonomy policy if
-you want more than plans. Use `main` as the default branch.
+you want more than plans. Flowly uses the repository's default branch as the
+base; set `FACTORY_BASE_BRANCH` to use another one.
 
 ## Greenfield: a repository with no code
 
-The factory needs `origin/main` with at least one commit, and its plan needs at
+The factory needs a base branch with at least one commit, and its plan needs at
 least one check command. The planner grounds its plan in existing files, so an
 empty repository gives it nothing to work with. Flowly cannot create a
 repository or scaffold a project.
@@ -121,6 +122,5 @@ dependency until dependency preparation exists ([#177](https://github.com/jellyd
 - No ready workflow for repositories other than jellydn/flowly ([#227](https://github.com/jellydn/flowly/issues/227)).
 - No dependency installation before checks ([#177](https://github.com/jellydn/flowly/issues/177)).
 - No scaffolding from an empty repository.
-- Default branch must be `main` ([#228](https://github.com/jellydn/flowly/issues/228)).
 - No project registry: identity comes from `GITHUB_REPOSITORY` and the checkout
   ([ADR 0011](../adr/0011-projects-and-runners.md), proposed).
