@@ -52,7 +52,7 @@
                   "colno": 17,
                   "in_app": true,
                   "context_line": "const invoice = computeInvoice(cart, session.user);",
-                  "vars": { "session": "{ token: 'sk_live_51HxQ' }" }
+                  "vars": { "session": "{ token: 'fixture-api-key' }" }
                 },
                 {
                   "filename": "src/billing/invoice.ts",
@@ -77,18 +77,18 @@
         "ip_address": "203.0.113.42"
       },
       "request": {
-        "url": "https://shop.example.com/api/checkout?token=sk_live_51HxQ",
+        "url": "https://shop.example.com/api/checkout?token=fixture-api-key",
         "method": "POST",
-        "cookies": [["session", "s%3Aabc123secret"]],
+        "cookies": [["session", "fixture-cookie-value"]],
         "headers": [
-          ["Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.secret"],
+          ["Authorization", "Bearer fixture-auth-header"],
           ["User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)"]
         ],
         "data": { "card_last4": "4242", "billing_name": "Jane Doe" }
       },
       "contexts": {
         "os": { "name": "Linux" },
-        "trace": { "trace_id": "0af7651916cd43dd8448eb211c80319c" }
+        "trace": { "trace_id": "fixture-trace-id" }
       },
       "tags": [
         ["user", "email:jane.doe@example.com"],
