@@ -63,6 +63,7 @@ export type GitHubIssueSummary = {
   number: number;
   title: string;
   body: string | null;
+  state: 'open' | 'closed';
   created_at: string;
 };
 
@@ -263,6 +264,31 @@ export class GitHubClient {
   /** GET /repos/{owner}/{repo}/pulls/{prNumber}/reviews */
   async listPullRequestReviews(prNumber: number): Promise<GitHubPullRequestReview[]> {
     return this.listPages(`/repos/${this.owner}/${this.repo}/pulls/${prNumber}/reviews`, 10);
+  }
+
+  /** POST /repos/{owner}/{repo}/issues — GitHub drops `labels` unless the token has push access. */
+  async createIssue(input: {
+    title: string;
+    body: string;
+    labels: string[];
+  }): Promise<GitHubIssueSummary> {
+    return this.requestJson<GitHubIssueSummary>(
+      'POST',
+      `/repos/${this.owner}/${this.repo}/issues`,
+      input,
+    );
+  }
+
+  /** PATCH /repos/{owner}/{repo}/issues/{issueNumber} */
+  async updateIssue(
+    issueNumber: number,
+    input: { body: string; state?: 'open' },
+  ): Promise<GitHubIssueSummary> {
+    return this.requestJson<GitHubIssueSummary>(
+      'PATCH',
+      `/repos/${this.owner}/${this.repo}/issues/${issueNumber}`,
+      input,
+    );
   }
 
   /** GET /repos/{owner}/{repo}/issues?labels={label}&state=all — issues only, not PRs. */
