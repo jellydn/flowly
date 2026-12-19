@@ -511,6 +511,7 @@ describe('runControlledImplementation', () => {
     assert.equal(result.state, 'reviewing');
     assert.deepEqual(result.implementation, {
       workspaceId: run.id,
+      baseRef: 'origin/main',
       commitSha: 'abc123',
       changedFiles: ['factory/implementation.ts'],
       commands: [

@@ -29,6 +29,12 @@ export type ModelCallResult = {
   usage?: ModelUsage;
 };
 
+/**
+ * Version of PROVIDER_PRICING, recorded with every estimated cost so an
+ * estimate can be traced to the prices it used. Change it with the table.
+ */
+export const PROVIDER_PRICING_VERSION = '2026-08-04';
+
 /** Known provider pricing (per 1K tokens, USD). Approximate list prices. */
 export const PROVIDER_PRICING: Record<string, ModelPricing> = {
   openai: { inputPer1kUsd: 0.0025, outputPer1kUsd: 0.01 },

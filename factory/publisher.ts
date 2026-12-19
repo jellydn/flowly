@@ -5,6 +5,7 @@
  */
 
 import type { GitHubClient, GitHubPullRequest } from '../github/client.ts';
+import { criterionEvidence, summarizeCriteria } from './criterion-evidence.ts';
 import { assertFactoryBranch } from './git.ts';
 import { FactoryEffectConflictError } from './orchestrator.ts';
 import type { FactoryRun } from './types.ts';
@@ -79,7 +80,7 @@ export class FactoryDraftPrPublisher {
       title: `[factory] ${run.task.title}`,
       body: renderFactoryPrBody(run),
       head: run.branch!,
-      base: this.options.baseBranch ?? 'main',
+      base: this.base(run),
     });
     if (!isReusableDraft(created)) {
       throw new Error('Factory publisher refused a non-draft pull request.');
@@ -115,6 +116,11 @@ export class FactoryDraftPrPublisher {
     }
     const marker = factoryRunMarker(run.id);
     const ours = reusable.find((pullRequest) => pullRequest.body?.includes(marker));
+    if (ours && ours.base !== this.base(run)) {
+      throw new FactoryEffectConflictError(
+        `Factory publisher refused: draft PR #${ours.number} targets ${ours.base}, but run ${run.id} was reviewed against ${this.base(run)}.`,
+      );
+    }
     if (ours) return ours;
     // A draft without this run's marker belongs to another run or predates
     // markers; Flowly cannot prove it is this run's PR, so it fails closed.
@@ -126,6 +132,13 @@ export class FactoryDraftPrPublisher {
     }
     return null;
   }
+
+  /** The base the attempt was cloned from and reviewed against (ADR 0031); older runs use the option. */
+  private base(run: FactoryRun): string {
+    return (
+      run.implementation?.baseRef?.replace(/^origin\//, '') ?? this.options.baseBranch ?? 'main'
+    );
+  }
 }
 
 /** Render the human-facing draft PR body from persisted factory state. */
@@ -134,10 +147,21 @@ export function renderFactoryPrBody(run: FactoryRun): string {
     throw new Error(`Factory run ${run.id} is missing review, implementation, or plan data.`);
   }
 
-  const criteria = run.review.acceptanceCriteria
+  // Status comes from trusted evidence (ADR 0030); the reviewer's judgment is shown, not counted.
+  const judgments = run.review.acceptanceCriteria;
+  const evidence = criterionEvidence(run);
+  const criteria = evidence
     .map((criterion) => {
-      const mark = criterion.satisfied ? 'x' : ' ';
-      return `- [${mark}] ${criterion.description} — ${criterion.evidence}`;
+      const judgment = judgments.find((item) => item.description === criterion.description);
+      return [
+        `- **${criterion.status}** ${criterion.description}`,
+        ...criterion.evidence.map((line) => `  - ${line}`),
+        ...(judgment
+          ? [
+              `  - Reviewer: ${judgment.satisfied ? 'satisfied' : 'not satisfied'}. ${judgment.evidence}`,
+            ]
+          : []),
+      ].join('\n');
     })
     .join('\n');
   const commands = run.implementation.commands
@@ -160,6 +184,8 @@ export function renderFactoryPrBody(run: FactoryRun): string {
     files || '- none',
     '',
     '## Acceptance criteria',
+    '',
+    summarizeCriteria(evidence),
     '',
     criteria || '- none',
     '',

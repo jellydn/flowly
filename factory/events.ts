@@ -1,5 +1,11 @@
 import * as v from 'valibot';
 import { FACTORY_STAGES, type FactoryStage } from './capabilities.ts';
+import {
+  criteriaVerified,
+  criterionEvidence,
+  summarizeCriteria,
+  type CriterionEvidence,
+} from './criterion-evidence.ts';
 import type { FactoryRunStore } from './store.ts';
 import { factoryRunAttempt, sameFactoryEffect, type FactoryRun } from './types.ts';
 import type { FactoryWorkspaceEvent } from './workspace-lifecycle.ts';
@@ -10,6 +16,8 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'stage.completed',
   'stage.failed',
   'tool.invoked',
+  /** One model call or executor run with its usage, also when it failed (ADR 0026). */
+  'usage.recorded',
   'verification.completed',
   'gate.evaluated',
   'review.completed',
@@ -44,8 +52,13 @@ export type FactoryUsage = {
   durationMs?: number;
   /** USD for the work this event closes, not a running total. */
   cost?: number;
-  /** `reported` (the default) comes from the provider bill; `estimated` from a price table. */
-  costSource?: 'reported' | 'estimated';
+  /**
+   * `reported` (the default) comes from the provider bill; `estimated` from a price table;
+   * `unknown` keeps `cost` unset, never zero (ADR 0026).
+   */
+  costSource?: 'reported' | 'estimated' | 'unknown';
+  /** PROVIDER_PRICING_VERSION of an `estimated` cost. */
+  pricingVersion?: string;
   inspectionBudgetUsed?: number;
   unknown: string[];
 };
@@ -167,6 +180,8 @@ export type FactoryRunProjection = {
     unresolvedFindings: string[];
   };
   publication?: { prNumber?: number; draft?: boolean; summary: string };
+  /** Acceptance-criterion evidence from the latest review, completion, or operator decision (ADR 0030). */
+  criteria?: CriterionEvidence[];
   /** Repair rounds in order (ADR 0024); `outcome` is unset while a round runs. */
   repairs: Array<{ round: number; reason?: string; outcome?: string }>;
   /** Remote effects; `uncertain` means the intent was journaled but no result was confirmed. */
@@ -196,14 +211,18 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     repairs: [],
     effects: [],
     gates: [],
-    usage: emptyUsage(),
+    usage: { unknown: [] },
   };
+  let usageRecorded = false;
   const stages = new Map<string, FactoryStageProjection>();
 
   for (const event of ordered) {
     projection.attempts = Math.max(projection.attempts, event.attempt);
     mergeIdentifiers(projection, event.metadata);
-    mergeUsage(projection.usage, event.metadata.usage);
+    usageRecorded = mergeUsage(projection.usage, event.metadata.usage) || usageRecorded;
+    if (Array.isArray(event.metadata.criteria)) {
+      projection.criteria = event.metadata.criteria.map(readCriterion);
+    }
     switch (event.type) {
       case 'run.started':
         projection.status = 'started';
@@ -282,6 +301,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
         projection.failure = undefined;
         projection.verification = undefined;
         projection.review = undefined;
+        projection.criteria = undefined;
         break;
       case 'repair.completed': {
         const round = projection.repairs.find((item) => item.round === event.metadata.round);
@@ -301,6 +321,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
         // A retry starts a new attempt: the failure of the earlier one is no longer current.
         projection.failure = undefined;
         projection.verification = undefined;
+        projection.criteria = undefined;
         break;
       default:
         if (event.type.startsWith('workspace.')) {
@@ -315,6 +336,8 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     }
   }
   projection.stages = [...stages.values()];
+  // Without any usage record, tokens and cost are unknown, never zero.
+  if (!usageRecorded) projection.usage = emptyUsage();
   return projection;
 }
 
@@ -347,6 +370,16 @@ export function explainFactoryRun(events: FactoryRunEvent[]): string {
     for (const finding of projection.review.unresolvedFindings) {
       // Model-written text must not start a line that looks like a recorded gate or event.
       lines.push(`Review finding: ${finding.replace(/\s+/g, ' ')}`);
+    }
+  }
+  if (projection.criteria) {
+    lines.push(`Acceptance criteria: ${summarizeCriteria(projection.criteria)}`);
+    for (const criterion of projection.criteria) {
+      // Planner-written text must not start a line that looks like a recorded gate or event.
+      lines.push(
+        `Criterion ${criterion.number} ${criterion.status}: ${oneLine(criterion.description)}`,
+      );
+      for (const evidence of criterion.evidence) lines.push(`  Evidence: ${oneLine(evidence)}`);
     }
   }
   for (const repair of projection.repairs) {
@@ -488,6 +521,27 @@ export function eventsForRunTransition(
         ...base.metadata,
         readyForHumanReview: next.review.readyForHumanReview,
         unresolvedFindings: next.review.unresolvedFindings,
+        ...criteriaMetadata(next),
+      },
+    });
+  }
+  const decisions = next.criterionDecisions ?? [];
+  for (const decision of decisions.slice(previous?.criterionDecisions?.length ?? 0)) {
+    // Review, like a final approval: ADR 0025 metrics do not count this kind as an intervention.
+    events.push({
+      ...base,
+      stage: 'reviewer',
+      type: 'operator.intervened',
+      summary: `${decision.by} marked an acceptance criterion ${decision.decision}.`,
+      metadata: {
+        ...base.metadata,
+        kind: 'criterion-review',
+        criterion: decision.criterion,
+        decision: decision.decision,
+        by: decision.by,
+        note: decision.note,
+        candidateSha: decision.candidateSha,
+        ...criteriaMetadata(next),
       },
     });
   }
@@ -578,6 +632,8 @@ function stageEvents(
       return [failed(base, 'implementer', next.failure ?? 'Implementation failed.')];
     case 'reviewing->failed':
       return [failed(base, 'reviewer', next.failure ?? 'Review stopped the run.')];
+    case 'pr-created->failed':
+      return [failed(base, 'publisher', next.failure ?? 'GitHub checks stopped the run.')];
     case 'verifying->failed':
       if (!next.implementation?.commands.length) {
         return [failed(base, 'verifier', next.failure ?? 'Verification stopped.')];
@@ -617,7 +673,11 @@ function stageEvents(
           ...base,
           stage: 'run',
           type: 'run.completed',
-          summary: 'Factory run completed without merge or approval.',
+          summary:
+            next.implementation?.githubChecks?.outcome === 'pass'
+              ? `GitHub checks passed on ${next.implementation.githubChecks.headSha.slice(0, 12)}. Factory run completed without merge or approval.`
+              : 'Factory run completed without merge or approval.',
+          metadata: { ...base.metadata, ...criteriaMetadata(next) },
         },
       ];
     default:
@@ -669,6 +729,26 @@ function failed(
     summary,
     metadata: { ...base.metadata, failure: summary },
   };
+}
+
+function criteriaMetadata(run: FactoryRun): { criteria: CriterionEvidence[]; verified: boolean } {
+  const criteria = criterionEvidence(run);
+  return { criteria, verified: criteriaVerified(criteria) };
+}
+
+function readCriterion(value: unknown, index: number): CriterionEvidence {
+  const item = (value ?? {}) as Record<string, unknown>;
+  const status = item.status === 'passed' || item.status === 'failed' ? item.status : 'unverified';
+  return {
+    number: optionalNumber(item.number) ?? index + 1,
+    description: String(item.description ?? ''),
+    status,
+    evidence: Array.isArray(item.evidence) ? item.evidence.map(String) : [],
+  };
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 function identifiers(run: FactoryRun): Record<string, unknown> {
@@ -791,21 +871,21 @@ function mergeIdentifiers(
   projection.workspaceId = optionalString(metadata.workspaceId) ?? projection.workspaceId;
 }
 
-function mergeUsage(usage: FactoryUsage, value: unknown): void {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+/** Each event holds the usage of the work it closes, so the run total is a sum. */
+function mergeUsage(usage: FactoryUsage, value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const incoming = value as FactoryUsage;
   if (incoming.model) usage.model = incoming.model;
-  if (typeof incoming.inputTokens === 'number') usage.inputTokens = incoming.inputTokens;
-  if (typeof incoming.outputTokens === 'number') usage.outputTokens = incoming.outputTokens;
-  if (typeof incoming.cacheTokens === 'number') usage.cacheTokens = incoming.cacheTokens;
-  if (typeof incoming.durationMs === 'number') usage.durationMs = incoming.durationMs;
-  if (typeof incoming.cost === 'number') usage.cost = incoming.cost;
+  for (const key of ['inputTokens', 'outputTokens', 'cacheTokens', 'durationMs', 'cost'] as const) {
+    if (typeof incoming[key] === 'number') usage[key] = (usage[key] ?? 0) + incoming[key];
+  }
   if (typeof incoming.inspectionBudgetUsed === 'number') {
     usage.inspectionBudgetUsed = incoming.inspectionBudgetUsed;
   }
   if (Array.isArray(incoming.unknown)) {
     usage.unknown = [...new Set([...usage.unknown, ...incoming.unknown.map(String)])];
   }
+  return true;
 }
 
 function emptyUsage(): FactoryUsage {

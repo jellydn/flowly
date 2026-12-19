@@ -26,11 +26,32 @@ describe('FactoryDraftPrPublisher', () => {
     assert.equal(client.created[0]?.base, 'main');
     assert.match(client.created[0]?.title ?? '', /^\[factory\] Add factory pipeline$/);
     assert.match(client.created[0]?.body ?? '', /Closes #94/);
-    assert.match(client.created[0]?.body ?? '', /\[x\] A run is persisted/);
+    // The reviewer is satisfied, but no trusted evidence is mapped to the criterion (ADR 0030).
+    assert.match(client.created[0]?.body ?? '', /- \*\*unverified\*\* A run is persisted\./);
+    assert.match(client.created[0]?.body ?? '', /Verified completion: no\./);
     assert.match(client.created[0]?.body ?? '', /`npm test` → exit 0/);
     assert.match(client.created[0]?.body ?? '', /never auto-merges or auto-approves/);
     assert.equal(client.created[0]?.body.includes('workspaceId'), false);
     assert.equal('mergePullRequest' in publisher, false);
+  });
+
+  test('targets the base the attempt was reviewed against, not the configured one', async () => {
+    const reviewed = await reviewedRun();
+    const run = {
+      ...reviewed,
+      implementation: { ...reviewed.implementation!, baseRef: 'origin/develop' },
+    };
+    const client = fakeClient();
+    await new FactoryDraftPrPublisher(client, { baseBranch: 'main' }).publish(run);
+    assert.equal(client.created[0]?.base, 'develop');
+
+    const ours = record({ number: 97, base: 'main', body: factoryRunMarker(run.id) });
+    await assert.rejects(
+      new FactoryDraftPrPublisher(fakeClient([ours])).publish(run),
+      (error) =>
+        error instanceof FactoryEffectConflictError &&
+        /#97 targets main, but run .* was reviewed against develop/.test(error.message),
+    );
   });
 
   test('reuses the open draft that carries this run marker', async () => {
