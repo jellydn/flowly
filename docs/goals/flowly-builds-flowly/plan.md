@@ -13,9 +13,8 @@ Dependent issues use stacked PRs (gh-stack). Nothing merges without the owner.
 These facts come from the usage-flows docs (PR #222, ADR 0018). They block the
 first end-to-end run.
 
-- **No run has gone end to end.** The `factory` label does not exist in
-  `jellydn/flowly`, and the workflow sets no autonomy policy, so a label alone
-  only plans (`factory/autonomy.ts` defaults to plan-only).
+- **No run has gone end to end.** The `factory` label now exists, but the
+  workflow sets no autonomy policy, so a label alone only plans (`factory/autonomy.ts` defaults to plan-only).
 - **Checks run offline in a fresh clone.** A check such as `npm test` that
   needs `npm ci` fails. #177's separate, bounded dependency-preparation step
   must cover this before the pilot.
@@ -23,15 +22,15 @@ first end-to-end run.
   (`factory/run.ts` returns early on both). A clarification or repair cannot
   continue the same run, so the repair loop (#193) must add a resume path.
 - **Demotions never expire (#223).** One failed run caps the autonomy level of
-  every later run in the repository. Fix it before the #183 pilot, or the first
-  failure skews every later attempt.
+  every later run in the repository. The owner chose a window of the last 10
+  runs; fix it before the #183 pilot, or the first failure skews every later attempt.
 
 ## Waves
 
 | Wave  | Issues                       | Delivers                                                                                    | Starts when                               | Facts                |
 | ----- | ---------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------- |
 | 0     | #216–#218 (PR #219)          | Race fixes for the file stores; GitHub store keeps one writer per issue                     | Done                                      | F8 (partial)         |
-| 0     | `factory` label, #223        | Create the `factory` label (owner approval); bound demotions to a window                    | Now                                       | F17                  |
+| 0     | `factory` label, #223        | `factory` label created; #223 bounds demotions to the last 10 runs                          | Now                                       | F17                  |
 | 1     | #177, #178, #179, #180, #188 | Isolated verification, trusted Git, run/effect journal, operator approval, project identity | Running now                               | F3, F6, F7, F8, F16  |
 | 2     | #181                         | Mandatory checks bound to the exact candidate                                               | #177 merged                               | F6                   |
 | 2     | #193                         | Risk-adaptive review and bounded repair; smolvm path can publish a draft                    | Wave 1 safety PRs merged                  | F1, F4, F5, F10, F18 |
@@ -77,7 +76,7 @@ other work.
    or `factory-defect` issue within 30 days) to #183's scope. Check: fixture
    tests with failed, cancelled, repaired, unknown-cost, and reverted runs,
    with expected values worked out by hand.
-6. **#183 pilot.** Needs the `factory` label, an owner-approved autonomy
+6. **#183 pilot.** Needs an owner-approved autonomy
    policy that allows `publish-draft-pr`, #177's dependency preparation, and the
    #223 fix. Pick 10 held-out Flowly issues before any tuning, run 3
    attempts each, commit raw results and the report. Check: the report

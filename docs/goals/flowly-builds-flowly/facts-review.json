@@ -133,7 +133,7 @@
     },
     {
       "id": "fact-17",
-      "text": "A failed run lowers the autonomy level only within a bounded window, so one old failure does not cap every later run in the repository (#223).",
+      "text": "A demotion event lowers the autonomy level only while it appears in the last 10 runs of the repository, so one old failure does not cap every later run (#223).",
       "accepted": false,
       "removed": false,
       "recommendedAutomatedVerification": true,

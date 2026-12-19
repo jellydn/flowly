@@ -16,5 +16,5 @@
 - F14. The #183 pilot runs 10 held-out Flowly issues with 3 attempts each, with pinned fixtures, and commits raw results next to the measure report.
 - F15. `npm run check` stays deterministic: no test, eval gate, or CI job makes a live provider call or a deployment.
 - F16. A mandatory check that needs installed dependencies (such as `npm test`) passes offline, because a separate bounded preparation step installs them from the lockfile before the check runs.
-- F17. A failed run lowers the autonomy level only within a bounded window, so one old failure does not cap every later run in the repository (#223).
+- F17. A demotion event lowers the autonomy level only while it appears in the last 10 runs of the repository, so one old failure does not cap every later run (#223).
 - F18. A run that stops at `needs-input` resumes on the same run after a human answers, without a second draft PR.
