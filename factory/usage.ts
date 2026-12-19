@@ -178,18 +178,18 @@ async function measure<T>(
 ): Promise<T> {
   const now = options.now ?? Date.now;
   const startedAt = now();
+  // Usage is best-effort: a failed write must not change the stage outcome. A
+  // missing record makes that attempt's cost unknown in the metrics, not zero.
+  const record = (outcome: FactoryUsageRecord['outcome'], result: T | undefined) =>
+    options.sink({ stage, outcome, ...describe(result, now() - startedAt) }).catch(() => undefined);
   let result: T;
   try {
     result = await work();
   } catch (error) {
-    const outcome = signal?.aborted ? 'cancelled' : 'failed';
-    // The stage error must reach the caller even when its usage cannot be recorded.
-    await options
-      .sink({ stage, outcome, ...describe(undefined, now() - startedAt) })
-      .catch(() => undefined);
+    await record(signal?.aborted ? 'cancelled' : 'failed', undefined);
     throw error;
   }
-  await options.sink({ stage, outcome: 'completed', ...describe(result, now() - startedAt) });
+  await record('completed', result);
   return result;
 }
 

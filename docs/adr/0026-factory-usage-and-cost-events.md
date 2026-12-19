@@ -68,6 +68,8 @@ unknown when a run has no usage record.
 
 ### 📋 Negative
 
+- Usage writes are best-effort. A failed write does not change the stage
+  outcome; that attempt's cost then reads as unknown in the metrics.
 - Each model call adds one run write. With the GitHub run store that is one
   more comment update per call.
 - The verifier's usage event is written while the lease heartbeat runs. A

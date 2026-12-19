@@ -215,6 +215,18 @@ describe('factory usage events', () => {
     });
   });
 
+  test('a failed usage write does not fail a successful call', async () => {
+    const sink = async () => {
+      throw new Error('run store unavailable');
+    };
+    const call = meterModelCall(async () => ({ content: 'ok' }), {
+      stage: 'reviewer',
+      model: 'openai/gpt-x',
+      sink,
+    });
+    assert.equal((await call('review')).content, 'ok');
+  });
+
   test('records verifier compute time without a model cost', async () => {
     const { sink, now, usageEvents } = await setup();
     const verifier: FactoryVerifier = {
