@@ -82,9 +82,13 @@ describe('FileFactoryRunStore', () => {
       const first = { ...run, version: 2, updatedAt: run.updatedAt + 1 };
       const second = { ...run, version: 2, updatedAt: run.updatedAt + 2 };
 
-      const results = await Promise.allSettled([store.save(first, 1), store.save(second, 1)]);
+      // A second instance has its own in-memory state, like another process.
+      const other = new FileFactoryRunStore(directory);
+      const results = await Promise.allSettled([store.save(first, 1), other.save(second, 1)]);
 
       assert.deepEqual(results.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+      const rejected = results.find((result) => result.status === 'rejected');
+      assert.match(String(rejected?.reason), /changed concurrently/);
       assert.equal((await store.load(run.id))?.version, 2);
     });
   });

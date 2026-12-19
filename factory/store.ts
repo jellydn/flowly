@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { withFileLock } from '../workspace.ts';
 import { parseFactoryRun } from './schema.ts';
 import type { FactoryRun } from './types.ts';
 
@@ -69,13 +71,11 @@ export class MemoryFactoryRunStore implements FactoryRunStore {
 }
 
 /**
- * One JSON file per issue for local/single-process use. GitHub Actions retries
- * must use {@link createGitHubFactoryRunStore} — a runner disk does not survive
- * a new job.
+ * One JSON file per issue for local use. Processes that share the directory
+ * serialize saves through a lock file. GitHub Actions retries must use
+ * {@link createGitHubFactoryRunStore} — a runner disk does not survive a new job.
  */
 export class FileFactoryRunStore implements FactoryRunStore {
-  private readonly issueOperations = new Map<string, Promise<void>>();
-
   constructor(private readonly directory: string) {}
 
   async load(id: string): Promise<FactoryRun | null> {
@@ -112,14 +112,16 @@ export class FileFactoryRunStore implements FactoryRunStore {
   }
 
   async save(run: FactoryRun, expectedVersion: number): Promise<void> {
-    const key = issueKey(run.task.repository, run.task.issueNumber);
-    await this.withIssueOperation(key, async () => {
+    await mkdir(this.directory, { recursive: true });
+    const filePath = this.filePath(run.task.repository, run.task.issueNumber);
+    // The version check and the write must be one step across processes.
+    await withFileLock(`${filePath}.lock`, async () => {
       const current = await this.findByIssue(run.task.repository, run.task.issueNumber);
       assertRunVersion(run, expectedVersion, current?.version ?? 0);
       if (current && current.id !== run.id) {
         throw new Error(`Factory run ${run.id} does not own issue ${run.task.issueNumber}.`);
       }
-      await writeAtomicJson(this.filePath(run.task.repository, run.task.issueNumber), run);
+      await writeAtomicJson(filePath, run);
     });
   }
 
@@ -145,22 +147,6 @@ export class FileFactoryRunStore implements FactoryRunStore {
       throw error;
     }
   }
-
-  private async withIssueOperation<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = this.issueOperations.get(key) ?? Promise.resolve();
-    let release!: () => void;
-    const current = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    this.issueOperations.set(key, current);
-    await previous;
-    try {
-      return await operation();
-    } finally {
-      release();
-      if (this.issueOperations.get(key) === current) this.issueOperations.delete(key);
-    }
-  }
 }
 
 async function readRunFile(filePath: string): Promise<FactoryRun | null> {
@@ -174,7 +160,7 @@ async function readRunFile(filePath: string): Promise<FactoryRun | null> {
 
 async function writeAtomicJson(filePath: string, run: FactoryRun): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true });
-  const temporaryPath = `${filePath}.tmp`;
+  const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporaryPath, `${JSON.stringify(run, null, 2)}\n`);
     await rename(temporaryPath, filePath);
