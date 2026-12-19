@@ -72,7 +72,7 @@ export function createEventRouter(
 
   return {
     async route(event: NormalizedEvent): Promise<RoutingDecision> {
-      if (await store.has(event.id)) {
+      const duplicate = (): RoutingDecision => {
         const decision: RoutingDecision = {
           outcome: 'ignore',
           reason: 'duplicate',
@@ -80,7 +80,8 @@ export function createEventRouter(
         };
         logger.log(decision, event);
         return decision;
-      }
+      };
+      if (await store.has(event.id)) return duplicate();
 
       const route = matchRoute(routes, event);
       if (!route) {
@@ -93,7 +94,8 @@ export function createEventRouter(
         return decision;
       }
 
-      await store.remember(event.id);
+      // Another process may have dispatched this delivery since the `has` check.
+      if (!(await store.remember(event.id))) return duplicate();
       const decision: RoutingDecision = {
         outcome: 'dispatch',
         route,

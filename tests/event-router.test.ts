@@ -382,6 +382,40 @@ describe('delivery stores', () => {
     }
   });
 
+  test('file stores shared by two processes dispatch once and keep every id', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'flowly-events-'));
+    const file = path.join(dir, 'deliveries.json');
+    try {
+      const result = safeParseConfig({ routes: { 'issues.opened': 'planner' } });
+      assert.ok(result.ok);
+      const opened = (number: number) => {
+        const parsed = parseEventPayload('issues', {
+          action: 'opened',
+          issue: { number },
+          repository: { full_name: 'owner/repo' },
+          sender: { login: 'bob' },
+        });
+        assert.ok(parsed.ok);
+        return parsed.event;
+      };
+      // Each router has its own store instance, as two workflow runs would.
+      const routers = [1, 2].map(() =>
+        createEventRouter(result.config, { store: createFileDeliveryStore(file) }),
+      );
+
+      const same = await Promise.all(routers.map((router) => router.route(opened(1))));
+      assert.deepEqual(same.map((decision) => decision.outcome).sort(), ['dispatch', 'ignore']);
+
+      await Promise.all([routers[0]!.route(opened(2)), routers[1]!.route(opened(3))]);
+      const fresh = createFileDeliveryStore(file);
+      for (const number of [1, 2, 3]) {
+        assert.equal(await fresh.has(opened(number).id), true);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test('file store tolerates a missing or corrupt file', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'flowly-events-'));
     const file = path.join(dir, 'missing.json');
