@@ -2,7 +2,7 @@
 
 Checked 2026-10-24 against [Flowly main](https://github.com/jellydn/flowly/commit/908714ae866200010d265227edf25d6f972ff869).
 This is a source audit and proposed design, not an implemented runner service.
-See [proposed ADR 0011](../../adr/0011-projects-and-runners.md). Preserve
+See [ADR 0011](../../adr/0011-projects-and-runners.md). Preserve
 [ADR 0010](../../adr/0010-vps-pilot-and-provider-policy.md): simple approval,
 BYOK, conditional subscription access, plan-only default and draft-only publication.
 
@@ -268,7 +268,7 @@ Before activation the owner must select registered roots/repositories, permit
 source transfer to the VPS/provider, approve which projects may use host execution,
 and accept the VPS container threat model or require a separate VM. Linux-first
 execution and GitHub-only remote intake are proposed MVP limits, not requirements
-to abandon other local projects. ADR 0011 remains proposed until reviewed.
+to abandon other local projects. ADR 0011 is accepted; #188 is implemented by ADR 0020.
 
 ## Evidence and verification limits
 

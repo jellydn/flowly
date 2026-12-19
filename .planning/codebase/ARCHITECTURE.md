@@ -41,12 +41,23 @@ map, record an ADR and keep both documents in sync:
 | [0015 – Sandboxed native verification](../../docs/adr/0015-sandboxed-native-verification.md)   | Opt-in `FLOWLY_VERIFIER=sandbox` runs each check in a fresh bubblewrap sandbox (private HOME/tmp/PID, no network, only the candidate tree mounted, limits), fails closed without fallback, and installs `npm ci --ignore-scripts` in a separate networked step                                                              | Accepted |
 | [0016 – Run and effect journal](../../docs/adr/0016-factory-run-effect-journal.md)             | Opt-in SQLite `FACTORY_RUN_DB` journal for one supervised worker: each save is one transaction with a unique `(run_id, version)` revision; push and draft PR are journaled as `uncertain` before the call and reconciled against the exact remote result; the issue comment is a mirror                                     | Accepted |
 | [0017 – Candidate Git metadata](../../docs/adr/0017-candidate-git-metadata-boundary.md)        | The local implementer and native verification use metadata-free copies of the committed tree; `readTree`/`importTree` validate the candidate; trusted Git turns off hooks, fsmonitor and helpers with an allowlisted env; only `push` gets the token                                                                        | Accepted |
+| [0018 – Usage flows and issue intake](../../docs/adr/0018-usage-flows-and-issue-intake.md)     | A labeled GitHub issue is the only factory intake; Sentry and other sources create or update an issue with a triage label, and a person adds `factory`; [`docs/flows/`](../../docs/flows/README.md) documents each starting point and its gaps                                                                              | Accepted |
 | [0019 – Factory demotion window](../../docs/adr/0019-factory-demotion-window.md)               | A demotion event applies only while its run is one of the 10 most recently created runs, except `security-failure`, which demotes until the policy version changes; promotion samples still use all history; current-run events still demote at once                                                                        | Accepted |
+| [0020 – Local project registry](../../docs/adr/0020-local-project-registry.md)                 | `FLOWLY_PROJECT` selects an operator-registered opaque ID bound to a canonical root; selection fails closed; eval and memory state live under `$FLOWLY_HOME/projects/<id>/`; legacy state is adopted only explicitly                                                                                                        | Accepted |
 | [0021 – Factory run retry](../../docs/adr/0021-factory-run-retry.md)                           | `runs retry` starts a new attempt of a `failed` run: the failed attempt moves to `previousAttempts`, the next attempt starts at `planned` on a `…-attempt-N` branch and a fresh clone; journal entries are keyed by effect kind and run attempt; autonomy history counts each attempt; a failed check comments on the issue | Accepted |
 
-Proposed [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this design
+Accepted [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this design
 with project identity, risk-based local/VPS execution and connected local runners.
-It is not implemented; existing environment-based entrypoints remain unchanged.
+Only its first local slice is implemented ([ADR 0020](../../docs/adr/0020-local-project-registry.md)):
+`FLOWLY_PROJECT` selects a registered read-only project for the repo assistant, eval
+CLI and memory CLI. Worktrees, VPS intake and connected runners are not implemented.
+
+Proposed [ADR 0014](../../docs/adr/0014-flowly-builds-flowly-milestone.md) sets the
+"Flowly builds Flowly" milestone: an issue goes through plan, implement, test, review,
+and a bounded repair loop to one draft PR, measured by task success, cost per accepted
+PR, interventions, issue-to-PR time, and post-merge defects. The repair loop and the
+metrics command are not implemented yet; the goal package is
+[`docs/goals/flowly-builds-flowly/`](../../docs/goals/flowly-builds-flowly/goal.md).
 
 [ADR 0012](../../docs/adr/0012-experimental-sprite-executor.md) records a rejected
 proposal for a Fly.io Sprite executor. Usage-based billing has no fixed cost limit,
