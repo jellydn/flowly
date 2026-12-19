@@ -18,14 +18,14 @@
 - Impact: changes have a wide review surface and can couple unrelated behavior.
 - Direction: split only at stable domain seams. Good candidates are relationship extractors by source type and benchmark CLI subcommands by command.
 
-**Migration campaigns are a library surface only:**
-
-- Issue: campaign planning, approval, storage, and execution exist, but no npm script or GitHub workflow invokes them.
-- Files: `factory/campaign.ts`, `factory/campaign-run.ts`, `factory/campaign-store.ts`, `package.json`, `.github/workflows/event-router.yml`
-- Impact: operators need custom code to use the feature.
-- Direction: add a small validated CLI only when an operating workflow is defined; keep explicit plan-digest approval.
-
 ## Resolved in This Stack
+
+**Migration campaigns had no entry point — RESOLVED:**
+
+- Previous behavior: campaign planning, approval, storage, and execution existed, but only tests called them.
+- Resolution: `npm run campaign -- create|approve|run|inspect` calls the engine and keeps the digest-bound approval; no workflow starts a campaign yet (ADR 0032).
+- Files: `scripts/campaign.ts`, `factory/campaign-command.ts`, `scripts/factory-dependencies.ts`, `docs/flows/campaign.md`
+- Verification: `tests/factory-campaign.test.ts` drives the command with deterministic fakes.
 
 **Repository roots through a parent symlink — RESOLVED:**
 

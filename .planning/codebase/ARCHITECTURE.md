@@ -48,6 +48,7 @@ map, record an ADR and keep both documents in sync:
 | [0022 – Explain demotions](../../docs/adr/0022-runs-explain-autonomy-audit.md)                 | `npm run factory -- runs explain` loads the run snapshot and prints its stored `autonomy.explanation`; a run without one shows "not recorded"                                                                                                                                                                               | Accepted |
 | [0023 – Trusted candidate checks](../../docs/adr/0023-trusted-candidate-checks.md)             | Owner `.flowly/checks.json` at the pinned base names mandatory checks; a plan that drops one fails; `CheckEvidence` binds results to policy, image, base, and candidate digests; bad or stale evidence blocks push and draft PR                                                                                             | Accepted |
 | [0024 – Factory repair loop](../../docs/adr/0024-factory-repair-loop.md)                       | With a policy `repair` block, a failed check or a change request starts a repair round as a new run attempt with isolated findings; the round or spend limit stops the run without a PR; `repair.started`/`repair.completed` events; an edited issue continues a `needs-input` run as one intervention                      | Accepted |
+| [0032 – Campaign operator command](../../docs/adr/0032-campaign-operator-command.md)           | `npm run campaign -- create                                                                                                                                                                                                                                                                                                 | approve  | run | inspect`calls the existing campaign engine only;`run`checks the digest-bound approval before it builds dependencies;`scripts/factory-dependencies.ts`is the one production wiring for`run-factory`and`campaign`, so batches publish draft PRs only | Proposed |
 
 Accepted [ADR 0011](../../docs/adr/0011-projects-and-runners.md) extends this design
 with project identity, risk-based local/VPS execution and connected local runners.
@@ -190,9 +191,9 @@ See [`docs/adr/README.md`](../../docs/adr/README.md) for conventions and how to 
 
 **Migration campaign:**
 
-1. A validated manifest selects repository paths and ordering constraints
+1. `npm run campaign -- create` reads a validated manifest that selects repository paths and ordering constraints
 2. The campaign planner creates stable, dependency-ordered batches and a plan digest
-3. A human explicitly approves that exact digest
+3. A human explicitly approves that exact digest with `campaign approve`; `campaign run` refuses anything else
 4. Each ready batch runs through the normal factory pipeline; failed dependencies block downstream batches
 5. Optimistic version checks and the campaign store make execution resumable
 

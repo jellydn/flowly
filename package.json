@@ -13,6 +13,7 @@
     "review-pr": "node --import tsx scripts/review-pr.ts",
     "run-factory": "node --import tsx scripts/run-factory.ts",
     "factory": "tsx scripts/factory.ts",
+    "campaign": "tsx scripts/campaign.ts",
     "memory": "tsx scripts/memory.ts",
     "project": "tsx scripts/project.ts",
     "ops-digest": "tsx scripts/ops-digest.ts",

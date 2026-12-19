@@ -144,7 +144,9 @@ Important limits:
 - Flowly does not provision toolchains or production credentials; and
 - Flowly never approves, merges, or deploys.
 
-The factory autonomy defaults to `plan-only` and only proceeds on explicit policy evidence or confirmation (see `.planning/codebase/ARCHITECTURE.md`); repository memory, graduated autonomy, and migration campaigns are implemented in the factory code and covered by the deterministic safety tests, with design rationale in the [ADRs](./docs/adr/README.md).
+The factory autonomy defaults to `plan-only` and only proceeds on explicit policy evidence or confirmation (see `.planning/codebase/ARCHITECTURE.md`); repository memory and graduated autonomy are implemented in the factory code and covered by the deterministic safety tests, with design rationale in the [ADRs](./docs/adr/README.md).
+
+To change many files in reviewed steps, run a migration campaign: `npm run campaign -- create <manifest.json>` plans batches of at most `maxFilesPerBatch` files, `approve <id> --digest <sha256> --by <name>` approves that exact plan, `run <id>` sends each batch through the factory to its own draft PR, and `inspect <id>` shows each batch's state and PR. `run` refuses an unapproved campaign. See the [campaign flow](./docs/flows/campaign.md) and [ADR 0032](./docs/adr/0032-campaign-operator-command.md).
 
 ### Operator approval
 
@@ -419,6 +421,7 @@ See [eval/README.md](./eval/README.md) for the `FACTORY-001` through `FACTORY-00
 | `npm run demo:factory`         | Inspect factory controls without side effects                     |
 | `npm run demo:end-to-end`      | Run indexing, retrieval, citation, and evaluation demo            |
 | `npm run factory -- runs list` | Inspect persisted factory runs                                    |
+| `npm run campaign -- inspect`  | Inspect a migration campaign (also `create`, `approve`, `run`)    |
 | `npm run memory -- list`       | Inspect repository instincts                                      |
 | `npm run project -- list`      | List registered local projects                                    |
 | `prek run --all-files`         | Run the local oxlint and oxfmt hooks                              |
@@ -437,7 +440,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0024)
+  adr/          # architecture decision records (0001–0032)
 ```
 
 ## Development
