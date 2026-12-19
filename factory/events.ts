@@ -299,7 +299,8 @@ export function explainFactoryRun(events: FactoryRunEvent[]): string {
   if (projection.review) {
     lines.push(`Review: ${projection.review.summary}`);
     for (const finding of projection.review.unresolvedFindings) {
-      lines.push(`Review finding: ${finding}`);
+      // Model-written text must not start a line that looks like a recorded gate or event.
+      lines.push(`Review finding: ${finding.replace(/\s+/g, ' ')}`);
     }
   }
   if (projection.publication) lines.push(`Publication: ${projection.publication.summary}`);

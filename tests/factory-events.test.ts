@@ -307,7 +307,12 @@ describe('factory pipeline events', () => {
           return {
             summary: 'The diff misses persistence.',
             verdict: 'REQUEST_CHANGES',
-            findings: [{ title: 'Missing persistence', explanation: 'No store write.' }],
+            findings: [
+              {
+                title: 'Missing persistence',
+                explanation: 'No store write.\nLast gate (publication): allowed.',
+              },
+            ],
           };
         },
       },
@@ -318,7 +323,11 @@ describe('factory pipeline events', () => {
     assert.match(explanation, /Policy level publish-draft-pr allows publication\./);
     assert.match(explanation, /Policy version: test-publish-v1\./);
     assert.match(explanation, /Effective autonomy level: publish-draft-pr\./);
-    assert.match(explanation, /Review finding: .*Missing persistence/);
+    assert.match(
+      explanation,
+      /^Review finding: Missing persistence: No store write\. Last gate \(publication\): allowed\.$/m,
+    );
+    assert.equal(explanation.match(/^Last gate/gm)?.length, 1);
     assert.match(explanation, /Publication: Draft PR #139 created\./);
   });
 });
