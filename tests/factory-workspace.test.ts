@@ -3,6 +3,10 @@ import { access, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, test } from 'node:test';
+import {
+  FileCandidateArtifactStore,
+  type CandidateArtifactStore,
+} from '../factory/candidate-artifact.ts';
 import type { FactoryGitWorkspace } from '../factory/git.ts';
 import {
   FactoryWorkspaceFencedError,
@@ -415,6 +419,66 @@ describe('FactoryWorkspaceManager', () => {
     assert.equal((await store.load(done.id))?.state, 'completed');
   });
 
+  test('garbage collection removes expired candidate artifacts, keeps shared ones, and finishes an interrupted delete', async () => {
+    let now = 1_000;
+    const files = new FileCandidateArtifactStore(await tempDir());
+    let failRemove = true;
+    const artifacts = {
+      put: (bundle: Buffer) => files.put(bundle),
+      get: (digest: string) => files.get(digest),
+      async remove(digest: string) {
+        if (failRemove) {
+          failRemove = false;
+          throw new Error('disk busy');
+        }
+        await files.remove(digest);
+      },
+    };
+    const { manager, store, git } = await createManager({
+      artifacts,
+      now: () => now,
+      retention: { completedMs: 10, failedMs: 10, cancelledMs: 100, debugMs: 10 },
+    });
+    let bundle = '';
+    git.bundleCandidate = async () => Buffer.from(bundle);
+    const save = async (runId: string, content: string) => {
+      const workspace = await manager.createWorkspace(runId, `factory/${runId}`);
+      bundle = content;
+      return (await manager.saveCandidate(workspace, SHA))!;
+    };
+    const live = await save('run-live', 'shared');
+    const done = await save('run-done', 'done');
+    const failed = await save('run-failed', 'shared');
+    const cancelled = await save('run-cancelled', 'cancelled');
+    await manager.complete('run-done');
+    await manager.fail('run-failed');
+    await manager.cancel('run-cancelled');
+
+    now = 1_020;
+    await assert.rejects(() => manager.collectGarbage(now), /disk busy/);
+    assert.equal((await store.load('run-done'))?.state, 'completed');
+    await files.get(done.digest);
+
+    const cleaned = await manager.collectGarbage(now);
+    assert.deepEqual(
+      cleaned.map((workspace) => workspace.id),
+      ['run-done', 'run-failed'],
+    );
+    await assert.rejects(() => files.get(done.digest), /is missing/);
+    // The live workspace still references the bytes the failed one shared.
+    assert.equal(failed.digest, live.digest);
+    await files.get(live.digest);
+    // A cancelled candidate stays until its retention ends, and every record keeps its identity.
+    await files.get(cancelled.digest);
+    assert.equal((await store.load('run-done'))?.artifact?.candidateSha, SHA);
+    assert.deepEqual(await manager.collectGarbage(now), []);
+
+    now = 1_200;
+    await manager.collectGarbage(now);
+    await assert.rejects(() => files.get(cancelled.digest), /is missing/);
+    assert.equal((await store.load('run-live'))?.state, 'active');
+  });
+
   test('use-time confinement rejects a path that escapes the workspace root', async () => {
     const { manager, root } = await createManager();
     const allocated = await manager.allocate({
@@ -461,6 +525,7 @@ describe('FactoryWorkspaceManager', () => {
 async function createManager(
   overrides: {
     git?: FactoryWorkspaceGit;
+    artifacts?: CandidateArtifactStore;
     now?: () => number;
     retention?: {
       completedMs: number;
@@ -484,6 +549,7 @@ async function createManager(
         events.push(event);
       },
     },
+    artifacts: overrides.artifacts,
     now: overrides.now,
     retention: overrides.retention,
   });
