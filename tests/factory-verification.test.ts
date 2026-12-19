@@ -125,7 +125,13 @@ describe('FactoryVerificationRunner', () => {
 
   test(
     'runs denied-network verification in a network namespace with no routes',
-    { skip: process.platform !== 'linux' && 'Requires Linux network namespaces and /proc' },
+    {
+      // The owner checks run this suite in the sandbox, where sudo cannot gain privileges.
+      skip:
+        (process.platform !== 'linux' ||
+          spawnSync('sudo', ['--non-interactive', 'true']).status !== 0) &&
+        'Requires Linux network namespaces, /proc, and passwordless sudo',
+    },
     async () => {
       const workspace = await temporaryWorkspace();
       const runner = new FactoryVerificationRunner();
@@ -147,9 +153,12 @@ async function temporaryWorkspace(): Promise<string> {
   return directory;
 }
 
+// Start an empty sandbox: the owner checks (ADR 0027) run this suite inside the
+// sandbox, which blocks nested user namespaces (--disable-userns).
 const sandboxSkip =
-  (process.platform !== 'linux' || spawnSync('bwrap', ['--version']).status !== 0) &&
-  'Requires Linux with bubblewrap';
+  (process.platform !== 'linux' ||
+    spawnSync('bwrap', ['--ro-bind', '/', '/', '/bin/true']).status !== 0) &&
+  'Requires Linux with bubblewrap and user namespaces';
 // A broken sandbox can leave children that hold the output pipe open; fail instead of hanging.
 const sandboxTest = { skip: sandboxSkip, timeout: 30_000 };
 
