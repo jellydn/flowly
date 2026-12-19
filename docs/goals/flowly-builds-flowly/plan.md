@@ -73,7 +73,7 @@ other work.
    run events and PR state and prints the five measures from
    [ADR 0014](../../adr/0014-flowly-builds-flowly-milestone.md). Record human
    interventions as operator events. Add the post-merge defect signal (revert
-   or `factory-defect` issue within 30 days) to #183's scope. Check: fixture
+   or `factory-defect` issue within 30 days), which the owner added to #183's scope. Check: fixture
    tests with failed, cancelled, repaired, unknown-cost, and reverted runs,
    with expected values worked out by hand.
 6. **#183 pilot.** Needs an owner-approved autonomy
@@ -85,9 +85,9 @@ other work.
 
 ## Targets
 
-Proposed; the owner approves or changes them before step 6.
+Approved by the owner on 2026-12-19. #183 reports the pilot against them.
 
-| Measure                      | Proposed target            |
+| Measure                      | Target                     |
 | ---------------------------- | -------------------------- |
 | Task success rate            | ≥ 50% of admitted tasks    |
 | Cost per accepted PR         | ≤ 5 USD                    |
@@ -97,11 +97,9 @@ Proposed; the owner approves or changes them before step 6.
 
 ## Risks and open questions
 
-- **Targets need owner approval.** The numbers above are a starting proposal.
-- **#183 scope change.** Post-merge defect rate is not in #183 today. The plan
-  adds it there instead of opening a new issue.
-- **ADR number clashes.** Wave 1 threads may also add ADRs. The second PR to
-  merge must renumber its record.
+- **ADR numbers.** Open PRs hold 0014 (#221), 0015 (#177), 0016 (#179),
+  0017 (#178), 0018 (#222), 0019 (#223), and 0020 (#188, if needed). Give each
+  new thread the next free number.
 - **Defect undercount.** The defect rate depends on people labeling
   `factory-defect` issues.
 - **Free default model.** The default factory model is an OpenRouter free

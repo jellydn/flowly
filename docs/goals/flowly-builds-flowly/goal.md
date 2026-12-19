@@ -1,7 +1,7 @@
 # Goal: Flowly builds Flowly
 
-**Status:** Proposed. The owner must approve the facts, the plan, and the
-numeric targets before the first live pilot run.
+**Status:** Targets and #183 scope approved by the owner on 2026-12-19. The
+facts and plan stay open to change through the Plannotator commands below.
 
 ## Goal
 
