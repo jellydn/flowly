@@ -514,10 +514,6 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return workspace;
   }
 
-  private async touch(workspace: FactoryWorkspace): Promise<FactoryWorkspace> {
-    return this.save({ ...workspace, lastUsedAt: this.now() });
-  }
-
   private async assertBaseUnmoved(
     gitWorkspace: FactoryGitWorkspace,
     record: FactoryWorkspace,
