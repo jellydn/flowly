@@ -3,6 +3,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { applyFactoryAutonomyEvent, decideFactoryAutonomyGate } from './autonomy.ts';
 import type { FactoryCapabilityAudit } from './capabilities.ts';
 import { criterionEvidence } from './criterion-evidence.ts';
+import {
+  describeObservation,
+  githubChecksBlocker,
+  githubFailedCheck,
+  type GitHubCheckObservation,
+} from './github-checks.ts';
 import { appendFactoryEvents, eventsForRunTransition } from './events.ts';
 import type { FactoryRunStore } from './store.ts';
 import {
@@ -663,9 +669,39 @@ export class FactoryOrchestrator {
     return this.save({ ...run, prNumber, state: 'pr-created' });
   }
 
+  /**
+   * Record the GitHub checks observed on the draft PR head (ADR 0029). A pass
+   * keeps the run at `pr-created` for `complete`. Any other outcome fails the
+   * run; a failed, missing, or timed-out check becomes repair evidence.
+   */
+  async recordGitHubChecks(id: string, observation: GitHubCheckObservation): Promise<FactoryRun> {
+    const run = await this.requireState(id, ['pr-created'], ['completed', 'failed']);
+    if (run.state !== 'pr-created') return run;
+    const implementation = run.implementation!;
+    if (observation.prNumber !== run.prNumber || observation.headSha !== implementation.commitSha) {
+      throw new Error(
+        `Factory run ${id} cannot record GitHub checks of PR #${observation.prNumber} at ${observation.headSha}.`,
+      );
+    }
+    const failure = describeObservation(observation);
+    const repairable = failure !== undefined && observation.outcome !== 'moved';
+    return this.save({
+      ...run,
+      implementation: {
+        ...implementation,
+        githubChecks: observation,
+        ...(repairable ? { failedCheck: githubFailedCheck(observation) } : {}),
+      },
+      ...(failure === undefined ? {} : { state: 'failed', failure }),
+    });
+  }
+
+  /** Human-ready: the draft PR exists and its configured GitHub checks passed on the candidate. */
   async complete(id: string): Promise<FactoryRun> {
     const run = await this.requireState(id, ['pr-created'], ['completed']);
     if (run.state === 'completed') return run;
+    const blocker = githubChecksBlocker(run);
+    if (blocker) throw new Error(`Factory run ${id} cannot complete: ${blocker}`);
     return this.save({ ...run, state: 'completed' });
   }
 

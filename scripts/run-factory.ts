@@ -81,6 +81,7 @@ import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
 import { parseFactoryCapabilityPolicy } from '../factory/capabilities.ts';
 import type { FactoryManualConfirmation } from '../factory/types.ts';
 import { readPinnedCheckPolicy } from '../factory/trusted-checks.ts';
+import { createGitHubFactoryChecksClient } from '../factory/github-checks.ts';
 import { createRepositoryLearningFromEnv } from '../memory/config.ts';
 import { parseFactoryExecutor } from '../factory/execution.ts';
 import { parseSmolvmConfig } from '../factory/smolvm.ts';
@@ -224,6 +225,7 @@ async function main(): Promise<void> {
     capabilityPolicy,
     manualConfirmation,
     runUrl: actionsRunUrl(),
+    githubChecks: { client: createGitHubFactoryChecksClient(client) },
   });
 
   console.error(`[flowly-factory] run ${run.id} ended in state ${run.state}`);

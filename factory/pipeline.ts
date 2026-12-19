@@ -20,6 +20,7 @@ import { stageCapabilitiesFromAudit } from './capabilities.ts';
 import { bindDraftPublisher } from './capability-guard.ts';
 import { repairOrStop } from './repair.ts';
 import { checkEvidenceBlocker, requireDefinitionReview } from './trusted-checks.ts';
+import { observeGitHubChecks, type GitHubChecksObserverOptions } from './github-checks.ts';
 
 export type IndependentReviewPipelineDependencies = {
   orchestrator: FactoryOrchestrator;
@@ -34,12 +35,15 @@ export type IndependentReviewPipelineDependencies = {
   manualConfirmation?: FactoryManualConfirmation;
   progress?: FactoryProgressPublisher;
   repositoryInstincts?: string;
+  /** Reads the configured GitHub checks on the draft PR head (ADR 0029). */
+  githubChecks?: GitHubChecksObserverOptions;
 };
 
 /**
- * Record an independent review and open (or reuse) the draft PR. Already
- * published runs complete without creating another PR. A persisted verdict
- * is reused so a later publish failure can retry without re-reviewing.
+ * Record an independent review and open (or reuse) the draft PR, then wait for
+ * the configured GitHub checks on its head. Already published runs observe the
+ * checks again without creating another PR. A persisted verdict is reused so a
+ * later publish failure can retry without re-reviewing.
  */
 export async function runIndependentReviewAndPublish(
   reviewingRun: FactoryRun,
@@ -47,9 +51,7 @@ export async function runIndependentReviewAndPublish(
 ): Promise<FactoryRun> {
   const current = await dependencies.orchestrator.get(reviewingRun.id);
   if (current.state === 'completed') return current;
-  if (current.state === 'pr-created') {
-    return dependencies.orchestrator.complete(current.id);
-  }
+  if (current.state === 'pr-created') return observeChecksAndComplete(current, dependencies);
   if (current.state !== 'reviewing') {
     throw new Error(`Factory run ${current.id} is ${current.state}; expected reviewing.`);
   }
@@ -127,7 +129,51 @@ export async function runIndependentReviewAndPublish(
     published.task,
     `Factory draft PR #${prNumber} created. Flowly will not merge or approve it.`,
   );
-  return dependencies.orchestrator.complete(published.id);
+  return observeChecksAndComplete(published, dependencies);
+}
+
+/**
+ * Complete the run only when the configured GitHub checks pass on the exact
+ * candidate at the draft PR head. A failed, missing, or timed-out check starts
+ * a repair round when the policy allows one; a moved head only stops the run.
+ */
+async function observeChecksAndComplete(
+  published: FactoryRun,
+  dependencies: IndependentReviewPipelineDependencies,
+): Promise<FactoryRun> {
+  const github = published.implementation?.evidence?.github;
+  if (!github?.checks.length) return dependencies.orchestrator.complete(published.id);
+  if (!dependencies.githubChecks) {
+    throw new Error(
+      `Factory run ${published.id} needs GitHub checks ${github.checks.join(', ')}, but no GitHub checks reader is configured.`,
+    );
+  }
+  const observation = await observeGitHubChecks({
+    ...dependencies.githubChecks,
+    prNumber: published.prNumber!,
+    headSha: published.implementation!.commitSha,
+    required: github.checks,
+    timeoutMs: github.timeoutMinutes * 60_000,
+  });
+  const observed = await dependencies.orchestrator.recordGitHubChecks(published.id, observation);
+  if (observed.state !== 'failed') return dependencies.orchestrator.complete(observed.id);
+  let failed = observed;
+  // A push to the PR head comes from someone else, so it is not a factory failure.
+  if (observation.outcome !== 'moved') {
+    const repair = await repairOrStop(observed, 'verification-failure', dependencies);
+    if (repair.outcome === 'repair') return repair.run;
+    failed = await dependencies.orchestrator.applyAutonomyEvent(
+      observed.id,
+      'verification-failure',
+      dependencies.autonomyPolicy,
+      undefined,
+    );
+  }
+  await dependencies.progress?.publish(
+    failed.task,
+    `Factory draft PR #${failed.prNumber} is not ready for human review. ${failed.failure}`,
+  );
+  return failed;
 }
 
 async function recordIndependentReview(

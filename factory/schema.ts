@@ -102,10 +102,31 @@ const implementationResultSchema = v.object({
           durationMs: v.pipe(v.number(), v.minValue(0)),
         }),
       ),
+      github: v.optional(
+        v.object({
+          checks: v.array(v.string()),
+          timeoutMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        }),
+      ),
     }),
   ),
   costUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
   failedCheck: v.optional(failedCheckSchema),
+  githubChecks: v.optional(
+    v.object({
+      prNumber: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      headSha: v.pipe(v.string(), v.minLength(1)),
+      outcome: v.picklist(['pass', 'fail', 'missing', 'timeout', 'moved'] as const),
+      checks: v.array(
+        v.object({
+          name: v.string(),
+          state: v.picklist(['success', 'failure', 'pending', 'missing'] as const),
+        }),
+      ),
+      observedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      movedTo: v.optional(v.pipe(v.string(), v.minLength(1))),
+    }),
+  ),
 });
 
 // The round counter bounds the repair loop, so a store must never drop it (ADR 0024).
