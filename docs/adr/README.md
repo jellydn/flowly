@@ -21,6 +21,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0011](./0011-projects-and-runners.md)            | Project identity and risk-based local and VPS runners        | Proposed |
 | [0012](./0012-experimental-sprite-executor.md)    | Experimental opt-in Fly.io Sprite executor                   | Rejected |
 | [0013](./0013-shared-state-store-concurrency.md)  | Concurrency contract for shared state stores                 | Accepted |
+| [0015](./0015-sandboxed-native-verification.md)   | Sandboxed native verification                                | Accepted |
 | [0016](./0016-factory-run-effect-journal.md)      | Transactional run and effect journal for one worker          | Accepted |
 | [0017](./0017-candidate-git-metadata-boundary.md) | Candidate Git metadata boundary                              | Accepted |
 | [0019](./0019-factory-demotion-window.md)         | Factory autonomy demotions expire after 10 runs              | Accepted |
