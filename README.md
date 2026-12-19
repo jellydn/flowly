@@ -210,6 +210,17 @@ A repository owner can name checks that every factory run must pass ([ADR 0023](
 
 A mandatory `npm test` needs installed dependencies, so use it with `FLOWLY_VERIFIER=sandbox` and `FLOWLY_VERIFIER_PREPARE=npm-ci`.
 
+To also wait for the repository's own GitHub checks on the draft PR, add a `github` block ([ADR 0029](./docs/adr/0029-github-checks-on-draft-pr-head.md)):
+
+```json
+{ "version": 1, "mandatory": ["npm test"], "github": { "checks": ["check"], "timeoutMinutes": 10 } }
+```
+
+- After it opens the draft PR, Flowly reads the named check runs and commit statuses on the exact commit it pushed, every 30 seconds, until they pass, one fails, or `timeoutMinutes` (default 10, at most 60) ends. It only reads; it never merges, approves, or marks the PR ready for review.
+- The run completes only when every named check passed. A failed, missing, or timed-out check fails the run and records which check; with a `repair` policy, the next repair round starts.
+- If someone pushes to the PR branch during the wait, the observation no longer applies and the run stops without a repair.
+- GitHub does not start workflows for a PR that the Actions `GITHUB_TOKEN` opened. Use this block only when the `factory` job publishes with a GitHub App or personal access token; otherwise the checks never appear.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.
@@ -440,7 +451,7 @@ tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
 docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0025)
+  adr/          # architecture decision records (0001–0029)
 ```
 
 ## Development

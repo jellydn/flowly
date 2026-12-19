@@ -33,6 +33,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0023](./0023-trusted-candidate-checks.md)        | Trusted checks for the exact candidate                        | Accepted |
 | [0024](./0024-factory-repair-loop.md)             | Bounded review-and-repair loop inside one factory run         | Accepted |
 | [0025](./0025-factory-outcome-metrics.md)         | Factory outcome metrics command                               | Proposed |
+| [0029](./0029-github-checks-on-draft-pr-head.md)  | GitHub checks on the exact draft PR head before human-ready   | Accepted |
 
 ## Codebase map
 
@@ -55,7 +56,7 @@ documentation systems stay consistent.
 ## Creating a new ADR
 
 ```bash
-cp docs/adr/template.md docs/adr/0026-your-title.md
+cp docs/adr/template.md docs/adr/0030-your-title.md
 # fill in Context / Decision / Consequences, then add it to the index
 # and cross-link it from .planning/codebase/ARCHITECTURE.md
 ```
