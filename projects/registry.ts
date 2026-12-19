@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -134,7 +135,14 @@ export function adoptLegacyState(
   // A merge into existing state could stop half-way on a name conflict.
   if (existsSync(target)) throw new Error(`Project ${id} already has ${kind}; nothing was copied.`);
   mkdirSync(path.dirname(target), { recursive: true });
-  cpSync(path.resolve(source), target, { recursive: true, force: false, errorOnExist: true });
+  // Copy beside the target, then rename, so a failed copy leaves no partial state.
+  const temporary = `${target}.${process.pid}.tmp`;
+  try {
+    cpSync(path.resolve(source), temporary, { recursive: true, errorOnExist: true });
+    renameSync(temporary, target);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
   return target;
 }
 
