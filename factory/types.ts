@@ -54,6 +54,33 @@ export type ImplementationResult = {
   commitSha: string;
   changedFiles: string[];
   commands: Array<{ command: string; exitCode: number }>;
+  /** Implementer spend in USD, set only when the implementer reported it. */
+  costUsd?: number;
+  /** The first failed check with the tail of its output, for a repair round (ADR 0024). */
+  failedCheck?: FactoryFailedCheck;
+};
+
+export type FactoryFailedCheck = { command: string; exitCode: number; output: string };
+
+/**
+ * Isolated evidence that starts a repair round (ADR 0024): reviewer findings
+ * and failed-check output of the round before. Never implementer scratch.
+ */
+export type FactoryRepairRequest = {
+  /** 1 for the first repair round. */
+  round: number;
+  reason: 'review' | 'verification';
+  findings: string[];
+  failedChecks: FactoryFailedCheck[];
+  /** Known implementer spend of the earlier rounds; absent when a round's cost is unknown. */
+  spentUsd?: number;
+};
+
+/** Bounds of the repair loop inside one run. Without it, a run does not repair. */
+export type FactoryRepairPolicy = {
+  maxRounds: number;
+  /** When set, a round whose implementer cost is unknown stops the loop (fail closed). */
+  maxSpendUsd?: number;
 };
 
 /** The independent review outcome. It contains evidence, not agent scratch context. */
@@ -97,6 +124,7 @@ export type FactoryAutonomyPolicy = {
     publicationSuccessRate: number;
   };
   demotions: Partial<Record<FactoryAutonomyEvent, FactoryAutonomyLevel>>;
+  repair?: FactoryRepairPolicy;
 };
 
 export type FactoryAutonomyEvidence = {
@@ -159,7 +187,32 @@ export type FactoryRunEffect = {
   prNumber?: number;
   /** The lease attempt that recorded the intent. */
   attempt: number;
+  /**
+   * The run attempt that owns the effect (ADR 0021). With `kind` it is the
+   * journal key; an entry without it belongs to run attempt 1.
+   */
+  runAttempt?: number;
   status: 'uncertain' | 'confirmed';
+};
+
+/**
+ * The outcome of an earlier attempt of a retried run (ADR 0021). Autonomy
+ * history counts it as its own outcome, so a retry erases no autonomy event.
+ */
+export type FactoryRunAttempt = {
+  attempt: number;
+  /** When the operator started the next attempt. */
+  retriedAt: number;
+  failure?: string;
+  branch?: string;
+  implementation?: ImplementationResult;
+  review?: ReviewVerdict;
+  autonomy?: FactoryAutonomyAudit;
+  autonomyEvents?: FactoryAutonomyEvent[];
+  implementationLease?: FactoryImplementationLease;
+  execution?: FactoryRunExecution;
+  /** The repair request this attempt worked on, if it was a repair round. */
+  repair?: FactoryRepairRequest;
 };
 
 export type FactoryRun = {
@@ -182,16 +235,35 @@ export type FactoryRun = {
   planningStartedAt?: number;
   implementationLease?: FactoryImplementationLease;
   execution?: FactoryRunExecution;
-  /** At most one entry per effect kind. */
+  /** At most one entry per effect kind and run attempt. */
   effects?: FactoryRunEffect[];
+  /** Earlier failed attempts and repair rounds, oldest first. The current attempt is `length + 1`. */
+  previousAttempts?: FactoryRunAttempt[];
+  /** Set while the current attempt is a repair round (ADR 0024). */
+  repair?: FactoryRepairRequest;
   /** Durable event history, persisted atomically with each run transition. */
   events?: FactoryRunEvent[];
 };
 
+/** The current run attempt: 1, then one more for each operator retry. */
+export function factoryRunAttempt(run: Pick<FactoryRun, 'previousAttempts'>): number {
+  return (run.previousAttempts?.length ?? 0) + 1;
+}
+
+/** The journal key of an effect: its kind and its run attempt. */
+export function sameFactoryEffect(
+  left: Pick<FactoryRunEffect, 'kind' | 'runAttempt'>,
+  right: Pick<FactoryRunEffect, 'kind' | 'runAttempt'>,
+): boolean {
+  return left.kind === right.kind && (left.runAttempt ?? 1) === (right.runAttempt ?? 1);
+}
+
+/** Run attempt 2 and later get their own branch, so a retry never meets an earlier push. */
 export function factoryBranch(
   issueNumber: number,
   title: string,
   campaign?: FactoryTask['campaign'],
+  runAttempt = 1,
 ): string {
   const slug =
     title
@@ -206,5 +278,6 @@ export function factoryBranch(
         .replace(/^-|-$/g, '')
         .slice(0, 50)
     : undefined;
-  return `factory/${issueNumber}-${campaignSlug ? `${campaignSlug}-` : ''}${slug}`;
+  const suffix = runAttempt > 1 ? `-attempt-${runAttempt}` : '';
+  return `factory/${issueNumber}-${campaignSlug ? `${campaignSlug}-` : ''}${slug}${suffix}`;
 }

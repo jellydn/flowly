@@ -167,6 +167,16 @@ Residual risks:
 
 In GitHub Actions the run state lives in a hidden comment on the source issue, and the workflow's per-issue concurrency group keeps one writer. A supervised worker with a persistent disk can set `FACTORY_RUN_DB` instead. Flowly then keeps runs in a local SQLite journal, where each save is one transaction and only one process can create each revision. The worker records each push and draft PR before the call. After a crash, a replay reads the remote result before it calls again, so it does not create a second draft PR. `npm run factory -- runs explain <id>` shows an effect without a confirmed result as `uncertain`. The issue comment becomes a mirror. See [ADR 0016](./docs/adr/0016-factory-run-effect-journal.md) and the [run journal runbook](./docs/factory-run-journal.md) for mounts, backups, and restore.
 
+### Retry a failed run
+
+When a check fails, the factory comments on the issue with the command, its exit code, and the run id. A new `factory` label alone does not start the run again. To try again, run `npm run factory -- runs retry <run-id>` against the same store as the worker, then add the `factory` label again. The next attempt keeps the plan, starts from a fresh clone of the base, and pushes to its own `…-attempt-N` branch. The run keeps the failed attempt, so `runs explain`, cost counts, and autonomy history still see it ([ADR 0021](./docs/adr/0021-factory-run-retry.md)).
+
+### Repair rounds
+
+Add a `repair` block to the autonomy policy to let a run fix itself. With `"repair": { "maxRounds": 2 }`, a failed check or a review that requests changes sends the findings and the failed-check output back to the implementer, and the run tries again as a new attempt on its own `…-attempt-N` branch. After the last round, the run stops as `failed` with the reason and publishes no draft PR. An optional `maxSpendUsd` also stops the loop; the run stops when a round's cost is unknown, and no built-in implementer reports its cost yet. `npm run factory -- runs timeline <id>` shows each round as `repair.started` and `repair.completed` ([ADR 0024](./docs/adr/0024-factory-repair-loop.md)).
+
+When the factory asks for more input, edit the issue to answer, then add the `factory` label again. The same run continues, and the event log counts the answer as one human intervention.
+
 ## Verify in a bubblewrap sandbox (opt-in)
 
 By default, the local executor runs plan checks as the orchestrator's user, with only the network removed. Set `FLOWLY_VERIFIER=sandbox` to run each check in a disposable [bubblewrap](https://github.com/containers/bubblewrap) sandbox instead ([ADR 0015](./docs/adr/0015-sandboxed-native-verification.md)):
@@ -223,7 +233,7 @@ REPOSITORY_PATH=/path/to/target-checkout \
 npm run run-factory
 ```
 
-The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory runs. A `security-failure` demotes until you change the policy `version` to reset it ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
+The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory run attempts. A `security-failure` demotes until you change the policy `version` to reset it ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
 
 ### Configuration
 

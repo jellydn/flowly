@@ -215,12 +215,19 @@ async function main(): Promise<void> {
     autonomyPolicy,
     capabilityPolicy,
     manualConfirmation,
+    runUrl: actionsRunUrl(),
   });
 
   console.error(`[flowly-factory] run ${run.id} ended in state ${run.state}`);
   if (run.state === 'failed' || run.state === 'needs-input') {
     process.exitCode = 1;
   }
+}
+
+function actionsRunUrl(): string | undefined {
+  const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+  if (!GITHUB_SERVER_URL || !GITHUB_RUN_ID) return undefined;
+  return `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 }
 
 function parseManualConfirmation(value: string | undefined): FactoryManualConfirmation | undefined {

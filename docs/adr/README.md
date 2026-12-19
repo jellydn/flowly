@@ -28,6 +28,8 @@ format. Each record captures the context, the decision, and the consequences.
 | [0018](./0018-usage-flows-and-issue-intake.md)    | Usage flows converge on one labeled-issue intake              | Accepted |
 | [0019](./0019-factory-demotion-window.md)         | Factory autonomy demotions expire after 10 runs               | Accepted |
 | [0020](./0020-local-project-registry.md)          | Local project registry and project-scoped state               | Accepted |
+| [0021](./0021-factory-run-retry.md)               | Retry a failed factory run as a new attempt                   | Accepted |
+| [0024](./0024-factory-repair-loop.md)             | Bounded review-and-repair loop inside one factory run         | Accepted |
 | [0026](./0026-factory-usage-and-cost-events.md)   | Factory usage and cost events                                 | Accepted |
 
 ## Codebase map

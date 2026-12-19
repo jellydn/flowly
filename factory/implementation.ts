@@ -17,7 +17,14 @@ import {
   type FactoryOrchestrator,
 } from './orchestrator.ts';
 import { FactoryWorkspaceFencedError, workspaceIdFor } from './workspace-lifecycle.ts';
-import type { FactoryRun, FactoryRunExecution, FactoryTask, ImplementationPlan } from './types.ts';
+import type {
+  FactoryRepairRequest,
+  FactoryRun,
+  FactoryRunExecution,
+  FactoryTask,
+  ImplementationPlan,
+} from './types.ts';
+import { failedCheckEvidence } from './repair.ts';
 import type { VerificationCommandResult } from './verification.ts';
 import { assertFactoryAutonomyGate } from './autonomy.ts';
 
@@ -26,8 +33,12 @@ export type FactoryImplementerInput = {
   plan: ImplementationPlan;
   workspace: FactoryGitWorkspace;
   repositoryInstincts?: string;
+  /** Findings and failed-check output of the round before, in a repair round (ADR 0024). */
+  repair?: FactoryRepairRequest;
   /** Records where this attempt runs (executor, VM, base SHA) in the run store. */
   recordExecution?: (execution: Omit<FactoryRunExecution, 'attempt'>) => Promise<void>;
+  /** Reports the spend of this attempt; the repair spend limit needs it. */
+  reportUsage?: (usage: { costUsd: number }) => void;
 };
 
 export type FactoryImplementer = {
@@ -194,13 +205,18 @@ async function implementAndVerify(
     dependencies.baseRef,
     owned.attempt,
   );
+  let costUsd: number | undefined;
   await dependencies.implementer.implement({
     task: implementing.task,
     plan: implementing.plan,
     workspace,
     repositoryInstincts: dependencies.repositoryInstincts,
+    repair: implementing.repair,
     recordExecution: async (execution) => {
       await dependencies.orchestrator.recordExecution(implementing.id, execution);
+    },
+    reportUsage: (usage) => {
+      costUsd = (costUsd ?? 0) + usage.costUsd;
     },
   });
   const commit = await git.commit(
@@ -212,6 +228,7 @@ async function implementAndVerify(
     commitSha: commit.commitSha,
     changedFiles: commit.changedFiles,
     commands: [],
+    ...(costUsd === undefined ? {} : { costUsd }),
   });
   return resumeVerification(verifying, dependencies, owned);
 }
@@ -305,12 +322,15 @@ async function resumeVerification(
     workspace,
     verifying.implementation.commitSha,
   );
-  await dependencies.orchestrator.recordImplementation(verifying.id, {
+  const failed = verification.find((result) => result.exitCode !== 0);
+  const verified = {
     ...verifying.implementation,
     commands: verification.map(({ command, exitCode }) => ({ command, exitCode })),
-  });
-
-  const failed = verification.find((result) => result.exitCode !== 0);
+  };
+  // A restart verifies the same commit again; only this verification's failure counts.
+  delete verified.failedCheck;
+  if (failed) verified.failedCheck = failedCheckEvidence(failed);
+  await dependencies.orchestrator.recordImplementation(verifying.id, verified);
   const failure = failed
     ? `Verification command failed with exit code ${failed.exitCode}: ${failed.command}`
     : pristine
