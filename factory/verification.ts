@@ -60,59 +60,84 @@ export class FactoryVerificationRunner {
     cwd: string,
     network: NetworkCapability | undefined,
   ): Promise<VerificationCommandResult> {
-    return new Promise((resolve, reject) => {
-      const startedAt = Date.now();
-      const executable = network?.mode === 'deny' ? '/usr/bin/sudo' : '/bin/sh';
-      const arguments_ =
-        network?.mode === 'deny'
-          ? [
-              '--non-interactive',
-              '/usr/bin/unshare',
-              '--net',
-              '--setuid',
-              String(process.getuid?.() ?? 65_534),
-              '--setgid',
-              String(process.getgid?.() ?? 65_534),
-              '/usr/bin/setpriv',
-              '--no-new-privs',
-              '/bin/sh',
-              '-c',
-              command,
-            ]
-          : ['-c', command];
-      const child = spawn(executable, arguments_, {
-        cwd,
-        detached: true,
-        env: this.env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      let stdout: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-      let stderr: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-      let timedOut = false;
-      child.stdout.on('data', (chunk: Buffer) => {
-        stdout = appendBounded(stdout, chunk, this.maxOutputBytes);
-      });
-      child.stderr.on('data', (chunk: Buffer) => {
-        stderr = appendBounded(stderr, chunk, this.maxOutputBytes);
-      });
-      child.once('error', reject);
-      const timer = setTimeout(() => {
-        timedOut = true;
-        terminateProcessGroup(child.pid);
-      }, this.timeoutMs);
-      child.once('close', (code) => {
-        clearTimeout(timer);
-        resolve({
+    const deny = network?.mode === 'deny';
+    const executable = deny ? '/usr/bin/sudo' : '/bin/sh';
+    const arguments_ = deny
+      ? [
+          '--non-interactive',
+          '/usr/bin/unshare',
+          '--net',
+          '--setuid',
+          String(process.getuid?.() ?? 65_534),
+          '--setgid',
+          String(process.getgid?.() ?? 65_534),
+          '/usr/bin/setpriv',
+          '--no-new-privs',
+          '/bin/sh',
+          '-c',
           command,
-          exitCode: timedOut ? 124 : (code ?? 1),
-          stdout: stdout.toString('utf8'),
-          stderr: stderr.toString('utf8'),
-          durationMs: Date.now() - startedAt,
-          timedOut,
-        });
-      });
+        ]
+      : ['-c', command];
+    return runBoundedProcess(command, executable, arguments_, {
+      cwd,
+      env: this.env,
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: this.maxOutputBytes,
     });
   }
+}
+
+export type BoundedProcessOptions = {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  timeoutMs: number;
+  maxOutputBytes: number;
+};
+
+/**
+ * Runs one process in its own process group, bounds its captured output, and
+ * kills the whole group when it exceeds its timeout.
+ */
+export function runBoundedProcess(
+  command: string,
+  executable: string,
+  arguments_: string[],
+  options: BoundedProcessOptions,
+): Promise<VerificationCommandResult> {
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
+    const child = spawn(executable, arguments_, {
+      cwd: options.cwd,
+      detached: true,
+      env: options.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    let stderr: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    let timedOut = false;
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout = appendBounded(stdout, chunk, options.maxOutputBytes);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = appendBounded(stderr, chunk, options.maxOutputBytes);
+    });
+    child.once('error', reject);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      terminateProcessGroup(child.pid);
+    }, options.timeoutMs);
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      resolve({
+        command,
+        exitCode: timedOut ? 124 : (code ?? 1),
+        stdout: stdout.toString('utf8'),
+        stderr: stderr.toString('utf8'),
+        durationMs: Date.now() - startedAt,
+        timedOut,
+      });
+    });
+  });
 }
 
 /** Shared plan-command bounds for every verification backend. */

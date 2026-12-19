@@ -196,7 +196,7 @@ async function implementAndReview(
 }
 
 /** A short issue comment that names the failed check and how to retry (ADR 0021). */
-export function verificationFailureComment(
+function verificationFailureComment(
   run: FactoryRun,
   runUrl?: string,
   repairStopped = false,
