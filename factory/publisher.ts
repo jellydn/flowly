@@ -139,8 +139,8 @@ export function renderFactoryPrBody(run: FactoryRun): string {
   const judgments = run.review.acceptanceCriteria;
   const evidence = criterionEvidence(run);
   const criteria = evidence
-    .map((criterion, index) => {
-      const judgment = judgments[index];
+    .map((criterion) => {
+      const judgment = judgments.find((item) => item.description === criterion.description);
       return [
         `- **${criterion.status}** ${criterion.description}`,
         ...criterion.evidence.map((line) => `  - ${line}`),
