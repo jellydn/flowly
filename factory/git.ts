@@ -241,31 +241,35 @@ export class FactoryGitAdapter {
       await this.execGit(['remote', 'get-url', this.remote], sourceRepository)
     ).stdout.trim();
     await this.assertWorkspace(workspace, sourceRemoteUrl);
-    const line = (
-      await this.execGit(
-        ['ls-remote', '--heads', this.remote, `refs/heads/${workspace.branch}`],
-        workspace.path,
-        // Reconciling a push reads the remote, so it gets the push credentials.
-        trustedGitEnvironment({ remoteUrl: sourceRemoteUrl, token: this.options.pushToken }),
-      )
-    ).stdout.trim();
-    if (!line) return null;
-    const sha = line.split(/\s/)[0]!;
-    assertCommitSha(sha);
-    return sha;
+    return this.remoteHead(
+      this.remote,
+      workspace.branch,
+      workspace.path,
+      // Reconciling a push reads the remote, so it gets the push credentials.
+      trustedGitEnvironment({ remoteUrl: sourceRemoteUrl, token: this.options.pushToken }),
+    );
   }
 
   /** The commit at the head of a remote `factory/*` branch, or null when it does not exist. */
   async branchHead(branch: string): Promise<string | null> {
     assertFactoryBranch(branch);
     const { sourceRepository, remoteUrl, env } = await this.sourceRemote();
-    const line = (
-      await this.execGit(
-        ['ls-remote', '--heads', remoteUrl, `refs/heads/${branch}`],
-        sourceRepository,
-        env,
-      )
-    ).stdout.trim();
+    return this.remoteHead(remoteUrl, branch, sourceRepository, env);
+  }
+
+  /**
+   * `ls-remote` matches a pattern against the end of each ref name, so
+   * `refs/heads/x/refs/heads/<branch>` would match too. Only the exact ref counts.
+   */
+  private async remoteHead(
+    remote: string,
+    branch: string,
+    cwd: string,
+    env: GitEnvironment,
+  ): Promise<string | null> {
+    const ref = `refs/heads/${branch}`;
+    const { stdout } = await this.execGit(['ls-remote', '--heads', remote, ref], cwd, env);
+    const line = stdout.split('\n').find((entry) => entry.split(/\s+/)[1] === ref);
     if (!line) return null;
     const sha = line.split(/\s/)[0]!;
     assertCommitSha(sha);

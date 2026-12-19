@@ -2,7 +2,7 @@
 import { appendFileSync } from 'node:fs';
 import { bash, useModel, useResponseFinish, useSandbox } from '@flue/runtime';
 import { Bash, ReadWriteFs } from 'just-bash';
-import { implementerUsageReport } from '../factory/agent-implementer.ts';
+import { implementerUsageReport } from '../factory/implementer-usage.ts';
 import { createSmolvmSandboxFactory } from '../factory/smolvm-sandbox.ts';
 
 export const description =

@@ -125,12 +125,26 @@ export function earlierBranchesToDelete(
  */
 export async function deleteEarlierBranches(
   run: FactoryRun,
-  dependencies: { orchestrator: FactoryOrchestrator; branches?: FactoryBranchCleaner },
+  dependencies: {
+    orchestrator: FactoryOrchestrator;
+    branches?: FactoryBranchCleaner;
+    progress?: FactoryProgressPublisher;
+  },
 ): Promise<void> {
   const branches = dependencies.branches;
   if (!branches) return;
   // Deleting a branch is a git mutation: it needs the implementer's `factory/*` capability.
   const manifest = stageCapabilitiesFromAudit(run.capabilities, 'implementer');
+  // A skipped branch is told on the issue, so a lasting failure (such as a token
+  // that cannot delete) is visible, not only in the job log.
+  const skipped = async (branch: string, error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`[flowly-factory] earlier branch ${branch} not deleted: ${reason}`);
+    await dependencies.progress?.publish(
+      run.task,
+      `Factory kept the earlier branch \`${branch}\`: ${reason}`,
+    );
+  };
   // A remote refusal skips the branch; a run-store error still fails the
   // delivery, so the next delivery reconciles the journaled intent.
   const remoteErrors = new Set<unknown>();
@@ -147,7 +161,7 @@ export async function deleteEarlierBranches(
       // Checked before the intent, so a denied branch leaves no journal entry (ADR 0016).
       assertGitMutation(manifest, branch);
     } catch (error) {
-      console.error(`[flowly-factory] earlier branch ${branch} not deleted: ${message(error)}`);
+      await skipped(branch, error);
       continue;
     }
     try {
@@ -171,13 +185,9 @@ export async function deleteEarlierBranches(
       );
     } catch (error) {
       if (!(error instanceof FactoryEffectConflictError) && !remoteErrors.has(error)) throw error;
-      console.error(`[flowly-factory] earlier branch ${branch} not deleted: ${message(error)}`);
+      await skipped(branch, error);
     }
   }
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The first failed check, with the tail of its output, as repair evidence. */

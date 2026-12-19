@@ -69,11 +69,10 @@ export class FactoryEffectConflictError extends Error {
   }
 }
 
-/** `runAttempt` defaults to the current attempt; a `delete-branch` names an earlier one. */
-export type FactoryEffectIntent = Pick<
-  FactoryRunEffect,
-  'kind' | 'branch' | 'commitSha' | 'runAttempt'
->;
+/** A push or draft PR belongs to the current attempt; a `delete-branch` names an earlier one. */
+export type FactoryEffectIntent =
+  | { kind: 'push' | 'draft-pr'; branch: string; commitSha?: string }
+  | { kind: 'delete-branch'; branch: string; commitSha: string; runAttempt: number };
 
 /** What `perform` or `reconcile` found on the remote. */
 export type FactoryEffectResult = { prNumber?: number };
@@ -535,8 +534,11 @@ export class FactoryOrchestrator {
   ): Promise<{ effect: FactoryRunEffect; replay: boolean }> {
     const run = await this.requireState(id, [EFFECT_STATE[intent.kind]], []);
     if (intent.kind === 'push') this.assertLeaseHolder(run);
-    const runAttempt = intent.runAttempt ?? factoryRunAttempt(run);
-    if (intent.kind === 'delete-branch' && !(runAttempt < factoryRunAttempt(run))) {
+    const runAttempt = intent.kind === 'delete-branch' ? intent.runAttempt : factoryRunAttempt(run);
+    if (!Number.isInteger(runAttempt) || runAttempt < 1 || runAttempt > factoryRunAttempt(run)) {
+      throw new Error(`Factory run ${id} has no attempt ${runAttempt}.`);
+    }
+    if (intent.kind === 'delete-branch' && runAttempt === factoryRunAttempt(run)) {
       throw new Error(`Factory run ${id} may delete only the branch of an earlier attempt.`);
     }
     const existing = run.effects?.find((effect) =>

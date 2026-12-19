@@ -185,7 +185,13 @@ export type FactoryRunProjection = {
   /** Repair rounds in order (ADR 0024); `outcome` is unset while a round runs. */
   repairs: Array<{ round: number; reason?: string; outcome?: string }>;
   /** Remote effects; `uncertain` means the intent was journaled but no result was confirmed. */
-  effects: Array<{ kind: string; status: 'uncertain' | 'confirmed'; summary: string }>;
+  /** One per kind, except `delete-branch`: one per deleted attempt (`runAttempt`). */
+  effects: Array<{
+    kind: string;
+    runAttempt?: number;
+    status: 'uncertain' | 'confirmed';
+    summary: string;
+  }>;
   gates: Array<{
     boundary?: string;
     allowed?: boolean;
@@ -283,9 +289,14 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
       case 'effect.intended':
       case 'effect.confirmed': {
         const kind = String(event.metadata.kind);
-        projection.effects = projection.effects.filter((effect) => effect.kind !== kind);
+        const runAttempt =
+          kind === 'delete-branch' ? optionalNumber(event.metadata.runAttempt) : undefined;
+        projection.effects = projection.effects.filter(
+          (effect) => effect.kind !== kind || effect.runAttempt !== runAttempt,
+        );
         projection.effects.push({
           kind,
+          ...(runAttempt === undefined ? {} : { runAttempt }),
           status: event.type === 'effect.confirmed' ? 'confirmed' : 'uncertain',
           summary: event.summary,
         });

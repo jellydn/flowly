@@ -272,6 +272,12 @@ describe('FactoryGitAdapter', () => {
 
     await adapter.deleteBranch('factory/193-cleanup', moved.commitSha);
     assert.equal(await adapter.branchHead('factory/193-cleanup'), null);
+    // `ls-remote` matches the end of a ref name; only the exact branch counts.
+    await git(
+      ['update-ref', 'refs/heads/factory/x/refs/heads/factory/193-cleanup', moved.commitSha],
+      fixture.remote,
+    );
+    assert.equal(await adapter.branchHead('factory/193-cleanup'), null);
     await assert.rejects(() => adapter.deleteBranch('main', moved.commitSha), /factory/);
   });
 });

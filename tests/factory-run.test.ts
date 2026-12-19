@@ -3,13 +3,15 @@ import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { implementerUsageReport, runFlueImplementer } from '../factory/agent-implementer.ts';
+import { runFlueImplementer } from '../factory/agent-implementer.ts';
+import { implementerUsageReport } from '../factory/implementer-usage.ts';
 import type {
   FactoryBranchCleaner,
   FactoryGitMutator,
   FactoryImplementer,
   FactoryVerifier,
 } from '../factory/implementation.ts';
+import { projectFactoryRun } from '../factory/events.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
 import { FactoryDraftPrPublisher, type FactoryPullRequestClient } from '../factory/publisher.ts';
 import { deleteEarlierBranches, earlierBranchesToDelete } from '../factory/repair.ts';
@@ -804,6 +806,12 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
           .map((effect) => [effect.branch, effect.runAttempt, effect.status]),
         [['factory/94-add-factory-pipeline-attempt-2', 2, 'confirmed']],
       );
+      assert.deepEqual(
+        projectFactoryRun(replayed.events!)
+          .effects.filter((effect) => effect.kind === 'delete-branch')
+          .map((effect) => [effect.runAttempt, effect.status]),
+        [[2, 'confirmed']],
+      );
     });
 
     test('keeps a branch that moved, and never deletes a branch the run does not own', async () => {
@@ -822,6 +830,12 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
 
       assert.equal(result.state, 'completed');
       assert.equal(remote.heads.get('factory/94-add-factory-pipeline-attempt-2'), 'f'.repeat(40));
+      assert.ok(
+        calls.includes(
+          'progress:Factory kept the earlier branch `factory/94-add-factory-pipeline-attempt-2`: ' +
+            `Factory run ${result.id} pushed ${'2'.repeat(40)} to factory/94-add-factory-pipeline-attempt-2, but the remote has ${'f'.repeat(40)}.`,
+        ),
+      );
 
       // A forged journal entry for a branch outside `factory/*`, and an earlier
       // round's branch that has its own draft PR: the run owns neither.

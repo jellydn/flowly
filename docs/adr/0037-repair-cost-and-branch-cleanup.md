@@ -31,7 +31,8 @@ them.
 1. **The implementer agent writes its usage to a file that the trusted side
    gives it.** `runFlueImplementer` makes a temporary file outside the clone
    and sets `FACTORY_USAGE_PATH`. The agent's `useResponseFinish` hook writes
-   one line per response: input tokens, output tokens, and the cost in USD.
+   one line per response: input tokens (cached prompt tokens included), output
+   tokens, and the cost in USD.
    After the subprocess ends, also when it fails, the runner calls
    `reportUsage` once for each line. `reportUsage` now takes tokens as well as
    the cost, and the `usage.recorded` event of the implementer records both.
@@ -57,9 +58,11 @@ them.
    reads the branch: no branch confirms the delete, the pushed commit allows
    the call, and another commit means the run does not own the branch any
    more, so it stays.
-5. **Cleanup does not fail a published run.** A remote refusal or a moved
-   branch is logged, and the run goes on to its checks. A run-store failure
-   still fails the delivery, so the next delivery reconciles the intent.
+5. **Cleanup does not fail a published run.** A remote error, a moved branch,
+   or a denied capability keeps the branch: the run logs it, comments on the
+   issue with the branch and the reason, and goes on to its checks. A
+   run-store failure still fails the delivery, so the next delivery reconciles
+   the intent. The `runs explain` projection shows each `delete-branch` entry.
 
 This changes two consequences of earlier records: the implementer cost is
 reported where Flue knows it (ADR 0024, ADR 0026), and the branches of earlier
@@ -83,10 +86,9 @@ rounds and retries no longer stay after publication (ADR 0021, ADR 0024).
   `reported`.
 - A free model reports 0 with tokens, so its cost is unknown and a
   `maxSpendUsd` limit stops it. Use `maxRounds` alone with a free model.
-- The `runs explain` projection shows the last `delete-branch` effect only;
-  `runs timeline` shows each one.
 - A run that completes while an earlier branch is still refused keeps that
-  branch, and its journal entry stays `uncertain`.
+  branch, and its journal entry stays `uncertain`; the issue comment is the
+  signal to delete it by hand.
 - The smolvm executor does not push, so it has no branches to delete.
 - Snapshots with a `delete-branch` effect do not parse in older Flowly
   versions.

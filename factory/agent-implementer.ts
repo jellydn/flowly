@@ -3,13 +3,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { PromptUsage } from '@flue/runtime';
 import { withCandidateCopy } from './candidate-copy.ts';
-import type {
-  FactoryImplementer,
-  FactoryImplementerInput,
-  FactoryImplementerUsage,
-} from './implementation.ts';
+import type { FactoryImplementer, FactoryImplementerInput } from './implementation.ts';
 import { importTree, readTree } from './tree-import.ts';
 
 const execFileAsync = promisify(execFile);
@@ -90,21 +85,6 @@ const runFlueProcess: FlueProcess = async (args, env) => {
     timeout: 20 * 60_000,
   });
 };
-
-/**
- * The usage line the implementer agent writes for one Flue response (ADR
- * 0037). Flue prices a model from its catalog and reads $0 for a model it does
- * not know, so a zero cost with tokens is left out: the cost is then unknown,
- * and a repair spend limit stops instead of counting it as free.
- */
-export function implementerUsageReport(usage: PromptUsage): FactoryImplementerUsage {
-  const unpriced = usage.cost.total === 0 && usage.totalTokens > 0;
-  return {
-    inputTokens: usage.input,
-    outputTokens: usage.output,
-    ...(unpriced ? {} : { costUsd: usage.cost.total }),
-  };
-}
 
 /**
  * Pass each usage line of the implementer process to `report`. A line that
