@@ -253,6 +253,33 @@ describe('FactoryGitAdapter', () => {
     );
     await assert.rejects(() => access(workspaceRoot), /ENOENT/);
   });
+
+  test('deletes a remote branch only while it still has the pushed commit (ADR 0037)', async () => {
+    const fixture = await createGitFixture();
+    const adapter = new FactoryGitAdapter({
+      sourceRepository: fixture.source,
+      workspaceRoot: fixture.workspaces,
+    });
+    const workspace = await adapter.createWorkspace('run-193', 'factory/193-cleanup');
+    await writeFile(path.join(workspace.path, 'round.txt'), 'round 1\n');
+    const pushed = await adapter.commitAndPush(workspace, 'feat: round 1');
+    await writeFile(path.join(workspace.path, 'round.txt'), 'someone else\n');
+    const moved = await adapter.commitAndPush(workspace, 'feat: a later push');
+
+    // The remote no longer has the run's commit, so the delete is refused.
+    await assert.rejects(() => adapter.deleteBranch('factory/193-cleanup', pushed.commitSha));
+    assert.equal(await adapter.branchHead('factory/193-cleanup'), moved.commitSha);
+
+    await adapter.deleteBranch('factory/193-cleanup', moved.commitSha);
+    assert.equal(await adapter.branchHead('factory/193-cleanup'), null);
+    // `ls-remote` matches the end of a ref name; only the exact branch counts.
+    await git(
+      ['update-ref', 'refs/heads/factory/x/refs/heads/factory/193-cleanup', moved.commitSha],
+      fixture.remote,
+    );
+    assert.equal(await adapter.branchHead('factory/193-cleanup'), null);
+    await assert.rejects(() => adapter.deleteBranch('main', moved.commitSha), /factory/);
+  });
 });
 
 describe('candidate Git metadata boundary', () => {

@@ -17,7 +17,14 @@ import type { FactoryRunStore } from './store.ts';
 /** The pipeline parts that the executor decides. */
 export type FactoryExecutorDependencies = Pick<
   FactoryPipelineDependencies,
-  'orchestrator' | 'progress' | 'git' | 'implementer' | 'verifier' | 'learning' | 'publisher'
+  | 'orchestrator'
+  | 'progress'
+  | 'git'
+  | 'implementer'
+  | 'verifier'
+  | 'learning'
+  | 'publisher'
+  | 'branches'
 >;
 
 const NO_GITHUB_WRITES =

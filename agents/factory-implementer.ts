@@ -1,6 +1,8 @@
 'use agent';
-import { bash, useModel, useSandbox } from '@flue/runtime';
+import { appendFileSync } from 'node:fs';
+import { bash, useModel, useResponseFinish, useSandbox } from '@flue/runtime';
 import { Bash, ReadWriteFs } from 'just-bash';
+import { implementerUsageReport } from '../factory/implementer-usage.ts';
 import { createSmolvmSandboxFactory } from '../factory/smolvm-sandbox.ts';
 
 export const description =
@@ -8,6 +10,13 @@ export const description =
 
 export function FactoryImplementer() {
   useModel(process.env.FACTORY_IMPLEMENTER_MODEL ?? 'openrouter/qwen/qwen3-coder');
+  // The trusted runner reads this file for the repair spend limit (ADR 0037).
+  const usagePath = process.env.FACTORY_USAGE_PATH;
+  if (usagePath) {
+    useResponseFinish(({ response }) => {
+      appendFileSync(usagePath, `${JSON.stringify(implementerUsageReport(response.usage))}\n`);
+    });
+  }
   // FLOWLY_EXECUTOR=smolvm: tool calls run in the run's offline VM; the model loop stays here.
   const smolvm = createSmolvmSandboxFactory(process.env);
   if (smolvm) {

@@ -51,6 +51,7 @@ export type FactoryPipelineDependencies = {
   /** Link to the job log of this delivery, such as the GitHub Actions run. */
   runUrl?: string;
   githubChecks?: IndependentReviewPipelineDependencies['githubChecks'];
+  branches?: IndependentReviewPipelineDependencies['branches'];
 };
 
 /**
@@ -187,6 +188,7 @@ async function implementAndReview(
       manualConfirmation: dependencies.manualConfirmation,
       progress: dependencies.progress,
       githubChecks: dependencies.githubChecks,
+      branches: dependencies.branches,
       repositoryInstincts: await useRepositoryLearning(
         dependencies,
         current.task,
