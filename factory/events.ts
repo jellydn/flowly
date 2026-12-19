@@ -16,6 +16,8 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'publication.completed',
   'effect.intended',
   'effect.confirmed',
+  'repair.started',
+  'repair.completed',
   'run.suspended',
   'run.resumed',
   'run.completed',
@@ -29,6 +31,8 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'workspace.cancelled',
   'workspace.retained',
   'workspace.cleaned',
+  /** A human action that no other event records; `metadata.kind` names it (#183, ADR 0024). */
+  'operator.intervened',
 ] as const;
 export type FactoryRunEventType = (typeof FACTORY_RUN_EVENT_TYPES)[number];
 
@@ -160,6 +164,8 @@ export type FactoryRunProjection = {
     unresolvedFindings: string[];
   };
   publication?: { prNumber?: number; draft?: boolean; summary: string };
+  /** Repair rounds in order (ADR 0024); `outcome` is unset while a round runs. */
+  repairs: Array<{ round: number; reason?: string; outcome?: string }>;
   /** Remote effects; `uncertain` means the intent was journaled but no result was confirmed. */
   effects: Array<{ kind: string; status: 'uncertain' | 'confirmed'; summary: string }>;
   gates: Array<{
@@ -184,6 +190,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     status: 'unknown',
     attempts: 1,
     stages: [],
+    repairs: [],
     effects: [],
     gates: [],
     usage: emptyUsage(),
@@ -262,6 +269,22 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
         });
         break;
       }
+      case 'repair.started':
+        projection.status = 'running';
+        projection.repairs.push({
+          round: Number(event.metadata.round),
+          reason: optionalString(event.metadata.reason),
+        });
+        // A repair round is a new attempt: the outcome of the round before is no longer current.
+        projection.failure = undefined;
+        projection.verification = undefined;
+        projection.review = undefined;
+        break;
+      case 'repair.completed': {
+        const round = projection.repairs.find((item) => item.round === event.metadata.round);
+        if (round) round.outcome = optionalString(event.metadata.outcome);
+        break;
+      }
       case 'run.completed':
         projection.status = 'completed';
         projection.currentStage = 'run';
@@ -323,6 +346,11 @@ export function explainFactoryRun(events: FactoryRunEvent[]): string {
       lines.push(`Review finding: ${finding.replace(/\s+/g, ' ')}`);
     }
   }
+  for (const repair of projection.repairs) {
+    lines.push(
+      `Repair round ${repair.round}${repair.reason ? ` (${repair.reason})` : ''}: ${repair.outcome ?? 'running'}.`,
+    );
+  }
   if (projection.publication) lines.push(`Publication: ${projection.publication.summary}`);
   for (const effect of projection.effects) {
     lines.push(`Effect ${effect.kind}: ${effect.status}. ${effect.summary}`);
@@ -370,8 +398,10 @@ export function eventsForRunTransition(
   const now = next.updatedAt;
   const previousAttempt = Math.max(1, ...(previous?.events ?? []).map((event) => event.attempt));
   const resumedPlanning = previous?.state === 'planning' && next.state === 'planning';
-  const retried = previous?.state === 'failed' && next.state !== 'failed';
-  const attempt = resumedPlanning || retried ? previousAttempt + 1 : previousAttempt;
+  const repaired = (next.repair?.round ?? 0) > (previous?.repair?.round ?? 0);
+  const retried = !repaired && previous?.state === 'failed' && next.state !== 'failed';
+  const answered = previous?.state === 'needs-input' && next.state === 'queued';
+  const attempt = resumedPlanning || retried || repaired ? previousAttempt + 1 : previousAttempt;
   const base = {
     runId: next.id,
     timestamp: now,
@@ -398,6 +428,39 @@ export function eventsForRunTransition(
       summary: 'Factory run resumed after the planning lease expired.',
     });
     events.push(started(base, 'planner', 'Planning resumed.'));
+  } else if (repaired && next.repair) {
+    events.push({
+      ...base,
+      stage: 'implementer',
+      type: 'repair.started',
+      summary: `Repair round ${next.repair.round} started after the ${next.repair.reason} failed.`,
+      metadata: {
+        ...base.metadata,
+        round: next.repair.round,
+        reason: next.repair.reason,
+        runAttempt: factoryRunAttempt(next),
+        findings: next.repair.findings,
+        failedChecks: next.repair.failedChecks.map(({ command, exitCode }) => ({
+          command,
+          exitCode,
+        })),
+      },
+    });
+  } else if (answered) {
+    // The answer is one human intervention; #183 counts `operator.intervened` by `kind`.
+    events.push({
+      ...base,
+      stage: 'run',
+      type: 'operator.intervened',
+      summary: 'A person answered the factory question on the issue.',
+      metadata: { ...base.metadata, kind: 'clarification' },
+    });
+    events.push({
+      ...base,
+      stage: 'run',
+      type: 'run.resumed',
+      summary: 'Factory run resumed after a person answered on the issue.',
+    });
   } else if (retried) {
     events.push({
       ...base,
@@ -408,6 +471,9 @@ export function eventsForRunTransition(
     });
   } else if (from !== to) {
     events.push(...stageEvents(base, from, to, next));
+  } else if (to === 'failed' && previous?.failure !== next.failure) {
+    // The repair limit replaced the check failure with the reason the run stopped.
+    events.push(failed(base, 'verifier', next.failure ?? 'Factory run stopped.'));
   }
   if (!previous?.review && next.review) {
     events.push({
@@ -420,6 +486,24 @@ export function eventsForRunTransition(
         readyForHumanReview: next.review.readyForHumanReview,
         unresolvedFindings: next.review.unresolvedFindings,
       },
+    });
+  }
+  // A repair round ends when its review is recorded or its check fails.
+  if (
+    next.repair &&
+    ((!previous?.review && next.review) || (from === 'verifying' && to === 'failed'))
+  ) {
+    const outcome = next.review
+      ? next.review.readyForHumanReview
+        ? 'review-ready'
+        : 'changes-requested'
+      : 'check-failed';
+    events.push({
+      ...base,
+      stage: next.review ? 'reviewer' : 'verifier',
+      type: 'repair.completed',
+      summary: `Repair round ${next.repair.round} ended: ${outcome}.`,
+      metadata: { ...base.metadata, round: next.repair.round, outcome },
     });
   }
   for (const effect of next.effects ?? []) {
@@ -488,6 +572,8 @@ function stageEvents(
       return [started(base, 'implementer', 'Implementation started.')];
     case 'implementing->failed':
       return [failed(base, 'implementer', next.failure ?? 'Implementation failed.')];
+    case 'reviewing->failed':
+      return [failed(base, 'reviewer', next.failure ?? 'Review stopped the run.')];
     case 'verifying->failed':
       if (!next.implementation?.commands.length) {
         return [failed(base, 'verifier', next.failure ?? 'Verification stopped.')];
