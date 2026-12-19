@@ -2,7 +2,19 @@
 import { userInfo } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { compareEvents, explainFactoryRun, projectFactoryRun } from '../factory/events.ts';
+import {
+  compareEvents,
+  explainFactoryRun,
+  projectFactoryRun,
+  StoredFactoryEventLog,
+} from '../factory/events.ts';
+import {
+  computeFactoryMetrics,
+  FACTORY_INTERVENTION_KINDS,
+  factoryPullRequestNumbers,
+  formatFactoryMetrics,
+  type FactoryPullRequestState,
+} from '../factory/metrics.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
 import { createGitHubFactoryRunStore, parseFactoryRunComment } from '../factory/run-state-store.ts';
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
@@ -17,6 +29,8 @@ const repository = process.env.GITHUB_REPOSITORY;
 if (!repository) throw new Error('GITHUB_REPOSITORY is required (owner/repo).');
 
 async function main(): Promise<void> {
+  if (command === 'metrics') return printMetrics(process.argv.slice(3));
+  if (command === 'intervention') return recordIntervention(process.argv.slice(3));
   if (command !== 'runs') {
     throw new Error(USAGE);
   }
@@ -52,8 +66,8 @@ async function main(): Promise<void> {
     if ((decision !== 'passed' && decision !== 'failed') || flag !== '--note' || !note.length) {
       throw new Error(USAGE);
     }
-    const run = await updateRun(runId, (orchestrator) =>
-      orchestrator.decideCriterion(runId, {
+    const run = await withRunStore(runId, (store) =>
+      new FactoryOrchestrator(store).decideCriterion(runId, {
         number: Number(number),
         decision,
         by: process.env.GITHUB_ACTOR ?? userInfo().username,
@@ -64,7 +78,7 @@ async function main(): Promise<void> {
     return;
   }
   if (subcommand === 'retry') {
-    const run = await updateRun(runId, (orchestrator) => orchestrator.retry(runId));
+    const run = await retryRun(runId);
     console.log(
       JSON.stringify(
         { runId: run.id, state: run.state, attempt: factoryRunAttempt(run), branch: run.branch },
@@ -130,31 +144,37 @@ async function loadRuns(id?: string): Promise<FactoryRun[]> {
 }
 
 /**
- * Changes a run in the same store the worker uses: a retry (ADR 0021) or a
- * criterion decision (ADR 0030). In GitHub mode, run it only while no factory
- * job runs for the issue: the comment store is safe with one writer (ADR 0013).
+ * Starts the next attempt of a failed run in the same store the worker uses
+ * (ADR 0021).
  */
-async function updateRun(
+async function retryRun(id: string): Promise<FactoryRun> {
+  return withRunStore(id, (store) => new FactoryOrchestrator(store).retry(id));
+}
+
+/**
+ * Opens the store that holds run `id`, the same one the worker uses. In GitHub
+ * mode, write only while no factory job runs for the issue: the comment store
+ * is safe with one writer (ADR 0013).
+ */
+async function withRunStore<T>(
   id: string,
-  change: (orchestrator: FactoryOrchestrator) => Promise<FactoryRun>,
-): Promise<FactoryRun> {
+  use: (store: FactoryRunStore) => Promise<T>,
+): Promise<T> {
   if (process.env.FACTORY_RUN_DB) {
     const journal = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
     try {
-      return await change(new FactoryOrchestrator(journal));
+      return await use(journal);
     } finally {
       journal.close();
     }
   }
   if (process.env.FACTORY_RUN_STORE) {
-    const store = new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE));
-    return change(new FactoryOrchestrator(store));
+    return use(new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)));
   }
   const client = GitHubClient.fromEnv(process.env);
   const [run] = await githubRuns(client, id);
   if (!run) throw new Error(`Factory run ${id} does not exist.`);
-  const store = createGitHubFactoryRunStore(client, run.task.issueNumber, botLogin());
-  return change(new FactoryOrchestrator(store));
+  return use(createGitHubFactoryRunStore(client, run.task.issueNumber, botLogin()));
 }
 
 async function githubRuns(client: GitHubClient, id?: string): Promise<FactoryRun[]> {
@@ -180,6 +200,71 @@ function eventsOf(runs: FactoryRun[]) {
 
 function botLogin(): string {
   return process.env.REVIEW_BOT_LOGIN ?? 'github-actions[bot]';
+}
+
+/** `metrics [--json] [--as-of <ISO date>]`: run events plus PR and `factory-defect` state (ADR 0025). */
+async function printMetrics(args: string[]): Promise<void> {
+  const asOf = args.indexOf('--as-of');
+  const now = asOf >= 0 ? Date.parse(args[asOf + 1] ?? '') : Date.now();
+  if (Number.isNaN(now)) throw new Error('--as-of needs an ISO date, such as 2026-12-19.');
+  const events = eventsOf(await loadRuns());
+  const client = GitHubClient.fromEnv(process.env);
+  const factoryPrs = new Set(factoryPullRequestNumbers(events));
+  const pullRequests: FactoryPullRequestState[] = [];
+  for (const pr of await client.listPullRequests()) {
+    if (!factoryPrs.has(pr.number) && !pr.merged_at) continue;
+    const reviews = factoryPrs.has(pr.number)
+      ? await client.listPullRequestReviews(pr.number)
+      : undefined;
+    pullRequests.push({
+      number: pr.number,
+      title: pr.title,
+      body: pr.body ?? '',
+      headSha: pr.head.sha,
+      mergedAt: pr.merged_at ?? undefined,
+      mergeCommitSha: pr.merge_commit_sha ?? undefined,
+      reviews: reviews?.map((review) => ({
+        state: review.state,
+        commitId: review.commit_id ?? undefined,
+        submittedAt: review.submitted_at ?? undefined,
+        bot: review.user?.type === 'Bot' || Boolean(review.user?.login.endsWith('[bot]')),
+      })),
+    });
+  }
+  const defectIssues = (await client.listIssuesWithLabel('factory-defect')).map((issue) => ({
+    number: issue.number,
+    title: issue.title,
+    body: issue.body ?? '',
+    createdAt: issue.created_at,
+  }));
+  const report = computeFactoryMetrics({ now, events, pullRequests, defectIssues });
+  console.log(
+    args.includes('--json') ? JSON.stringify(report, null, 2) : formatFactoryMetrics(report),
+  );
+}
+
+/** `intervention <run-id> <kind> [note]` appends an `operator.intervened` event to the run's store. */
+async function recordIntervention([id, kind, ...note]: string[]): Promise<void> {
+  if (!id || !FACTORY_INTERVENTION_KINDS.some((known) => known === kind)) {
+    throw new Error(
+      `Usage: npm run factory -- intervention <run-id> <${FACTORY_INTERVENTION_KINDS.join('|')}> [note]`,
+    );
+  }
+  const [run] = await loadRuns(id);
+  if (!run) throw new Error(`Factory run ${id} does not exist.`);
+  const events = run.events ?? [];
+  const issueNumber = run.task.issueNumber;
+  const event = {
+    runId: id,
+    stage: 'run' as const,
+    type: 'operator.intervened' as const,
+    timestamp: Date.now(),
+    attempt: Math.max(1, ...events.map((item) => item.attempt)),
+    summary: `Operator ${kind}${note.length > 0 ? `: ${note.join(' ')}` : '.'}`,
+    metadata: { repository, issueNumber, kind },
+  };
+  await withRunStore(id, (store) => new StoredFactoryEventLog(store, repository!).append(event));
+  console.log(`Recorded ${kind} on run ${id}.`);
 }
 
 main().catch((error: unknown) => {

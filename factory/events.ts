@@ -37,7 +37,7 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'workspace.cancelled',
   'workspace.retained',
   'workspace.cleaned',
-  /** A human action that no other event records; `metadata.kind` names it (#183, ADR 0024). */
+  /** A human action that no other event records; `metadata.kind` names it (ADR 0024, ADR 0025). */
   'operator.intervened',
 ] as const;
 export type FactoryRunEventType = (typeof FACTORY_RUN_EVENT_TYPES)[number];
@@ -48,7 +48,10 @@ export type FactoryUsage = {
   outputTokens?: number;
   cacheTokens?: number;
   durationMs?: number;
+  /** USD for the work this event closes, not a running total. */
   cost?: number;
+  /** `reported` (the default) comes from the provider bill; `estimated` from a price table. */
+  costSource?: 'reported' | 'estimated';
   inspectionBudgetUsed?: number;
   unknown: string[];
 };
@@ -514,7 +517,7 @@ export function eventsForRunTransition(
   }
   const decisions = next.criterionDecisions ?? [];
   for (const decision of decisions.slice(previous?.criterionDecisions?.length ?? 0)) {
-    // A manual criterion decision is a human intervention; #183 counts it by `kind`.
+    // Review, like a final approval: ADR 0025 metrics do not count this kind as an intervention.
     events.push({
       ...base,
       stage: 'reviewer',
@@ -583,6 +586,7 @@ export function eventsForRunTransition(
         ...base.metadata,
         boundary: decision.boundary,
         allowed: decision.allowed,
+        manualConfirmation: decision.manualConfirmation,
         reason: decision.reason,
         policyVersion: next.autonomy?.policyVersion,
         effectiveLevel: next.autonomy?.effectiveLevel,
