@@ -219,7 +219,8 @@ async function implementAndVerify(
     dependencies.baseRef,
     owned.attempt,
   );
-  let costUsd: number | undefined;
+  // null: a report was negative or not finite, so the cost of this round is unknown.
+  let costUsd: number | null | undefined;
   await dependencies.implementer.implement({
     task: implementing.task,
     plan: implementing.plan,
@@ -230,7 +231,8 @@ async function implementAndVerify(
       await dependencies.orchestrator.recordExecution(implementing.id, execution);
     },
     reportUsage: (usage) => {
-      costUsd = (costUsd ?? 0) + usage.costUsd;
+      if (costUsd === null) return;
+      costUsd = validCostUsd(usage.costUsd) ? (costUsd ?? 0) + usage.costUsd : null;
     },
   });
   const commit = await git.commit(
@@ -242,7 +244,7 @@ async function implementAndVerify(
     commitSha: commit.commitSha,
     changedFiles: commit.changedFiles,
     commands: [],
-    ...(costUsd === undefined ? {} : { costUsd }),
+    ...(typeof costUsd === 'number' ? { costUsd } : {}),
   });
   return resumeVerification(verifying, dependencies, owned);
 }
@@ -420,4 +422,9 @@ async function pushJournaled(
       },
     },
   );
+}
+
+/** A reported spend the repair limit can use: a finite amount of zero or more USD. */
+export function validCostUsd(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
 }

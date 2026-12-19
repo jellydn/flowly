@@ -14,7 +14,7 @@ import {
 import type { FactoryStage } from './capabilities.ts';
 import type { FactoryEventLog, FactoryUsage } from './events.ts';
 import type { FactoryExecutor } from './execution.ts';
-import type { FactoryImplementer, FactoryVerifier } from './implementation.ts';
+import { validCostUsd, type FactoryImplementer, type FactoryVerifier } from './implementation.ts';
 import type { FactoryRunStore } from './store.ts';
 import type { FactoryTask } from './types.ts';
 
@@ -50,7 +50,9 @@ export function modelCallUsage(
   if (inputTokens !== undefined) usage.inputTokens = inputTokens;
   if (outputTokens !== undefined) usage.outputTokens = outputTokens;
   if (inputTokens === undefined || outputTokens === undefined) usage.unknown.push('tokens');
-  const pricing = pricingForProvider(model.slice(0, model.indexOf('/')));
+  // A model without `provider/` has no registry price, so its cost is not estimated.
+  const separator = model.indexOf('/');
+  const pricing = separator > 0 ? pricingForProvider(model.slice(0, separator)) : undefined;
   if (billedCostUsd !== undefined && Number.isFinite(billedCostUsd)) {
     usage.cost = billedCostUsd;
     usage.costSource = 'reported';
@@ -91,7 +93,8 @@ export function meterImplementer(
 ): FactoryImplementer {
   return {
     implement: (input) => {
-      let costUsd: number | undefined;
+      // null: a report was negative or not finite, so the cost is unknown.
+      let costUsd: number | null | undefined;
       return measure(
         options,
         'implementer',
@@ -99,13 +102,15 @@ export function meterImplementer(
           implementer.implement({
             ...input,
             reportUsage: (usage) => {
-              costUsd = (costUsd ?? 0) + usage.costUsd;
+              if (costUsd !== null) {
+                costUsd = validCostUsd(usage.costUsd) ? (costUsd ?? 0) + usage.costUsd : null;
+              }
               input.reportUsage?.(usage);
             },
           }),
         (_result, durationMs) => ({
           usage:
-            costUsd === undefined
+            typeof costUsd !== 'number'
               ? { model: options.model, costSource: 'unknown', unknown: ['tokens', 'cost'] }
               : {
                   model: options.model,
@@ -181,7 +186,10 @@ async function measure<T>(
   // Usage is best-effort: a failed write must not change the stage outcome. A
   // missing record makes that attempt's cost unknown in the metrics, not zero.
   const record = (outcome: FactoryUsageRecord['outcome'], result: T | undefined) =>
-    options.sink({ stage, outcome, ...describe(result, now() - startedAt) }).catch(() => undefined);
+    options.sink({ stage, outcome, ...describe(result, now() - startedAt) }).catch((error) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error(`[flowly-factory] ${stage} usage not recorded: ${reason}`);
+    });
   let result: T;
   try {
     result = await work();

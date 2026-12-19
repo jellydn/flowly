@@ -106,6 +106,10 @@ describe('factory usage events', () => {
       usage: { inputTokens: 10, outputTokens: 5 },
     });
     const silent: ModelCallFn = async () => ({ content: CLASSIFICATION });
+    // Without `provider/`, "openaix" must not be read as the priced "openai".
+    await createModelFactoryClassifier(
+      meterModelCall(unpriced, { stage: 'classifier', model: 'openaix', sink, now }),
+    ).classify(task);
     await createModelFactoryClassifier(
       meterModelCall(unpriced, { stage: 'classifier', model: 'acme/model', sink, now }),
     ).classify(task);
@@ -113,12 +117,13 @@ describe('factory usage events', () => {
       meterModelCall(silent, { stage: 'classifier', model: 'openai/gpt-x', sink, now }),
     ).classify(task);
 
-    const [unpricedUsage, silentUsage] = (await usageEvents()).map(
+    const [unpricedUsage, noProviderUsage, silentUsage] = (await usageEvents()).map(
       (event) => event.metadata.usage as Record<string, unknown>,
     );
     assert.equal(unpricedUsage?.costSource, 'unknown');
     assert.equal('cost' in unpricedUsage!, false);
     assert.deepEqual(unpricedUsage?.unknown, ['cost']);
+    assert.equal(noProviderUsage?.costSource, 'unknown');
     assert.deepEqual(silentUsage?.unknown, ['tokens', 'cost']);
     const projected = projectFactoryRun(await allEvents()).usage;
     assert.equal(projected.cost, undefined);
@@ -213,6 +218,30 @@ describe('factory usage events', () => {
       costSource: 'reported',
       unknown: ['tokens'],
     });
+  });
+
+  test('a negative or non-finite reported cost makes the implementer cost unknown', async () => {
+    const { sink, now, usageEvents } = await setup();
+    for (const bad of [-1, Number.NaN]) {
+      await meterImplementer(
+        {
+          async implement(input) {
+            input.reportUsage?.({ costUsd: 0.5 });
+            input.reportUsage?.({ costUsd: bad });
+          },
+        },
+        { model: 'openai/gpt-x', executor: 'local', sink, now },
+      ).implement({
+        task,
+        plan: {} as ImplementationPlan,
+        workspace: { id: 'w', path: '/tmp/w', branch: 'factory/242', baseRef: 'origin/main' },
+      });
+    }
+    for (const event of await usageEvents()) {
+      const usage = event.metadata.usage as Record<string, unknown>;
+      assert.equal(usage.costSource, 'unknown');
+      assert.equal('cost' in usage, false);
+    }
   });
 
   test('a failed usage write does not fail a successful call', async () => {
