@@ -1,0 +1,111 @@
+{
+  "action": "triggered",
+  "installation": { "uuid": "7a3c1f2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b" },
+  "data": {
+    "event": {
+      "event_id": "9f1c0e7d2b4a4c3e8d6f5a1b2c3d4e5f",
+      "issue_id": "4517823901",
+      "issue_url": "https://sentry.io/api/0/issues/4517823901/",
+      "url": "https://sentry.io/api/0/projects/acme/shop-api/events/9f1c0e7d2b4a4c3e8d6f5a1b2c3d4e5f/",
+      "web_url": "https://acme.sentry.io/issues/4517823901/events/9f1c0e7d2b4a4c3e8d6f5a1b2c3d4e5f/",
+      "title": "TypeError: Cannot read properties of undefined (reading 'total')",
+      "culprit": "computeInvoice(src/billing/invoice.ts)",
+      "level": "error",
+      "platform": "node",
+      "project": 4509877862268928,
+      "release": "shop-api@2.14.0",
+      "environment": "production",
+      "datetime": "2026-12-18T09:12:44.120000Z",
+      "exception": {
+        "values": [
+          {
+            "type": "FetchError",
+            "value": "upstream ledger timed out",
+            "stacktrace": {
+              "frames": [
+                {
+                  "filename": "src/ledger/client.ts",
+                  "function": "fetchLedger",
+                  "lineno": 30,
+                  "in_app": true
+                }
+              ]
+            }
+          },
+          {
+            "type": "TypeError",
+            "value": "Cannot read properties of undefined (reading 'total') for jane.doe@example.com",
+            "mechanism": { "type": "onunhandledrejection", "handled": false },
+            "stacktrace": {
+              "frames": [
+                {
+                  "filename": "node:internal/process/task_queues",
+                  "function": "processTicksAndRejections",
+                  "lineno": 95,
+                  "in_app": false
+                },
+                {
+                  "filename": "src/routes/checkout.ts",
+                  "abs_path": "/srv/app/src/routes/checkout.ts",
+                  "function": "postCheckout",
+                  "lineno": 88,
+                  "colno": 17,
+                  "in_app": true,
+                  "context_line": "const invoice = computeInvoice(cart, session.user);",
+                  "vars": { "session": "{ token: 'fixture-api-key' }" }
+                },
+                {
+                  "filename": "src/billing/invoice.ts",
+                  "abs_path": "/srv/app/src/billing/invoice.ts",
+                  "function": "computeInvoice",
+                  "lineno": 42,
+                  "colno": 23,
+                  "in_app": true,
+                  "context_line": "  return cart.summary.total * rate;",
+                  "pre_context": ["export function computeInvoice(cart, user) {"],
+                  "vars": { "user": "{ email: 'jane.doe@example.com', password: 'hunter2' }" }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "user": {
+        "id": "u_7781",
+        "email": "jane.doe@example.com",
+        "username": "janedoe",
+        "ip_address": "203.0.113.42"
+      },
+      "request": {
+        "url": "https://shop.example.com/api/checkout?token=fixture-api-key",
+        "method": "POST",
+        "cookies": [["session", "fixture-cookie-value"]],
+        "headers": [
+          ["Authorization", "Bearer fixture-auth-header"],
+          ["User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)"]
+        ],
+        "data": { "card_last4": "4242", "billing_name": "Jane Doe" }
+      },
+      "contexts": {
+        "os": { "name": "Linux" },
+        "trace": { "trace_id": "fixture-trace-id" }
+      },
+      "tags": [
+        ["user", "email:jane.doe@example.com"],
+        ["server_name", "shop-api-7f9c"]
+      ],
+      "breadcrumbs": {
+        "values": [
+          {
+            "category": "http",
+            "message": "POST https://ledger.internal/charge?customer=jane.doe@example.com"
+          }
+        ]
+      },
+      "extra": { "billing_address": "1 Infinite Loop, Cupertino" }
+    },
+    "triggered_rule": "New or regressed shop-api error",
+    "issue_alert": { "title": "New or regressed shop-api error", "settings": [] }
+  },
+  "actor": { "id": "sentry", "name": "Sentry", "type": "application" }
+}

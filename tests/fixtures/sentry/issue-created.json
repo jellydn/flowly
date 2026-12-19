@@ -1,0 +1,58 @@
+{
+  "action": "created",
+  "installation": { "uuid": "7a3c1f2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b" },
+  "data": {
+    "issue": {
+      "url": "https://sentry.io/api/0/organizations/acme/issues/4517823901/",
+      "web_url": "https://acme.sentry.io/issues/4517823901/",
+      "project_url": "https://acme.sentry.io/issues/?project=4509877862268928",
+      "id": "4517823901",
+      "shareId": null,
+      "shortId": "SHOP-API-3F",
+      "title": "TypeError: Cannot read properties of undefined (reading 'total')",
+      "culprit": "computeInvoice(src/billing/invoice.ts)",
+      "permalink": "https://acme.sentry.io/issues/4517823901/",
+      "logger": null,
+      "level": "error",
+      "status": "unresolved",
+      "statusDetails": {},
+      "substatus": "new",
+      "isPublic": false,
+      "platform": "node",
+      "project": {
+        "id": "4509877862268928",
+        "name": "shop-api",
+        "slug": "shop-api",
+        "platform": "node"
+      },
+      "type": "error",
+      "metadata": {
+        "type": "TypeError",
+        "value": "Cannot read properties of undefined (reading 'total') for jane.doe@example.com from 203.0.113.42",
+        "filename": "src/billing/invoice.ts",
+        "function": "computeInvoice",
+        "in_app_frame_mix": "mixed"
+      },
+      "numComments": 0,
+      "assignedTo": {
+        "type": "user",
+        "id": "88",
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "isBookmarked": false,
+      "isSubscribed": false,
+      "hasSeen": false,
+      "annotations": [],
+      "issueType": "error",
+      "issueCategory": "error",
+      "priority": "high",
+      "isUnhandled": true,
+      "count": "3",
+      "userCount": 2,
+      "firstSeen": "2026-12-18T09:12:44.120000+00:00",
+      "lastSeen": "2026-12-18T09:14:02.510000+00:00"
+    }
+  },
+  "actor": { "type": "application", "id": "sentry", "name": "Sentry" }
+}
