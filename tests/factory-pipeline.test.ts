@@ -461,7 +461,7 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
     );
     await assert.rejects(
       () => orchestrator.complete(run.id),
-      /not human-ready: GitHub checks were not observed/,
+      /cannot complete: GitHub checks were not observed/,
     );
     assert.equal((await orchestrator.get(run.id)).state, 'pr-created');
   });
@@ -515,10 +515,13 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
         [
           { context: 'd', state: 'error' },
           { context: 'e', state: 'pending' },
+          // A status with a check run's name merges into one entry with the worse state.
+          { context: 'a', state: 'pending' },
+          { context: 'b', state: 'success' },
         ],
       ),
       [
-        { name: 'a', state: 'success' },
+        { name: 'a', state: 'pending' },
         { name: 'b', state: 'failure' },
         { name: 'c', state: 'pending' },
         { name: 'd', state: 'failure' },

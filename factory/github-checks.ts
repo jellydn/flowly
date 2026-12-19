@@ -25,6 +25,7 @@ export type GitHubCheckObservation = {
 /** The only GitHub calls the observer can make. Both are reads. */
 export type FactoryGitHubChecksClient = {
   pullRequestHeadSha(prNumber: number): Promise<string>;
+  /** One entry per check name, as `githubCheckStates` returns. */
   checkStates(sha: string): Promise<Array<{ name: string; state: GitHubCheckState }>>;
 };
 
@@ -55,33 +56,31 @@ export function createGitHubFactoryChecksClient(client: GitHubClient): FactoryGi
 }
 
 /**
- * Check runs and commit statuses by name. GitHub treats a `neutral` or
- * `skipped` conclusion as passing for a required check, so Flowly does too.
+ * One state per check name, the worst of its check runs and commit statuses.
+ * GitHub treats a `neutral` or `skipped` conclusion as passing for a required
+ * check, so Flowly does too.
  */
 export function githubCheckStates(
   runs: GitHubCheckRun[],
   statuses: GitHubCommitStatus[],
 ): Array<{ name: string; state: GitHubCheckState }> {
-  return [
-    ...runs.map((run) => ({
-      name: run.name,
-      state:
-        run.status !== 'completed'
-          ? ('pending' as const)
-          : ['success', 'neutral', 'skipped'].includes(run.conclusion ?? '')
-            ? ('success' as const)
-            : ('failure' as const),
-    })),
-    ...statuses.map((status) => ({
-      name: status.context,
-      state:
-        status.state === 'success'
-          ? ('success' as const)
-          : status.state === 'pending'
-            ? ('pending' as const)
-            : ('failure' as const),
-    })),
-  ];
+  const worst = new Map<string, GitHubCheckState>();
+  const add = (name: string, state: GitHubCheckState) => {
+    const earlier = worst.get(name);
+    if (earlier === 'failure' || (earlier === 'pending' && state === 'success')) return;
+    worst.set(name, state);
+  };
+  for (const run of runs) {
+    const passed = ['success', 'neutral', 'skipped'].includes(run.conclusion ?? '');
+    add(run.name, run.status !== 'completed' ? 'pending' : passed ? 'success' : 'failure');
+  }
+  for (const status of statuses) {
+    add(
+      status.context,
+      status.state === 'success' ? 'success' : status.state === 'pending' ? 'pending' : 'failure',
+    );
+  }
+  return [...worst].map(([name, state]) => ({ name, state }));
 }
 
 /**
@@ -184,14 +183,9 @@ export function githubFailedCheck(observation: GitHubCheckObservation): FactoryF
   };
 }
 
-/** The worst state of the check runs and statuses that carry `name`. */
 function stateOf(
   name: string,
   states: Array<{ name: string; state: GitHubCheckState }>,
 ): GitHubCheckState | 'missing' {
-  const matching = states.filter((state) => state.name === name).map((state) => state.state);
-  if (!matching.length) return 'missing';
-  if (matching.includes('failure')) return 'failure';
-  if (matching.includes('pending')) return 'pending';
-  return 'success';
+  return states.find((state) => state.name === name)?.state ?? 'missing';
 }

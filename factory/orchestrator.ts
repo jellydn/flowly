@@ -658,7 +658,7 @@ export class FactoryOrchestrator {
     const run = await this.requireState(id, ['pr-created'], ['completed']);
     if (run.state === 'completed') return run;
     const blocker = githubChecksBlocker(run);
-    if (blocker) throw new Error(`Factory run ${id} is not human-ready: ${blocker}`);
+    if (blocker) throw new Error(`Factory run ${id} cannot complete: ${blocker}`);
     return this.save({ ...run, state: 'completed' });
   }
 
