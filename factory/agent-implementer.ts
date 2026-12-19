@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { withCandidateCopy } from './candidate-copy.ts';
 import type { FactoryImplementer, FactoryImplementerInput } from './implementation.ts';
+import { importTree, readTree } from './tree-import.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -10,12 +12,62 @@ export type ImplementerRunner = (
   extraEnv?: Record<string, string>,
 ) => Promise<void>;
 
-/** Run the writable implementation agent with its cwd confined to the isolated clone. */
+/**
+ * Run the writable implementation agent on a copy of the clone without Git
+ * metadata. The trusted side then imports the copy into the clone with the
+ * same path and symlink rules as a smolvm candidate archive.
+ */
 export function createAgentFactoryImplementer(
   model: string,
   runner: ImplementerRunner = runFlueImplementer(model),
 ): FactoryImplementer {
-  return { implement: runner };
+  return {
+    implement: (input) =>
+      withCandidateCopy(input.workspace.path, async (copyPath) => {
+        await runner({ ...input, workspace: { ...input.workspace, path: copyPath } });
+        await importTree(input.workspace.path, await readTree(copyPath));
+      }),
+  };
+}
+
+/** Host variables the implementer process needs besides its model key. */
+const IMPLEMENTER_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR'] as const;
+/**
+ * Flue model providers whose key variable is not `<PROVIDER>_API_KEY`. Every
+ * other provider uses that pattern, such as `OPENROUTER_API_KEY`.
+ */
+const PROVIDER_KEY_ENV: Record<string, string> = {
+  azure: 'AZURE_OPENAI_API_KEY',
+  google: 'GEMINI_API_KEY',
+  'google-vertex': 'GOOGLE_CLOUD_API_KEY',
+  huggingface: 'HF_TOKEN',
+  moonshotai: 'MOONSHOT_API_KEY',
+  'vercel-ai-gateway': 'AI_GATEWAY_API_KEY',
+};
+
+/**
+ * Explicit environment for the implementer process: base variables, the
+ * provider key of `model`, and the smolvm executor settings. GitHub tokens and
+ * other provider keys stay out.
+ */
+export function implementerEnvironment(
+  model: string,
+  hostEnv: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const provider = model.slice(0, model.indexOf('/'));
+  const keyEnv =
+    PROVIDER_KEY_ENV[provider] ?? `${provider.toUpperCase().replaceAll('-', '_')}_API_KEY`;
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(hostEnv)) {
+    const allowed =
+      (IMPLEMENTER_ENV as readonly string[]).includes(name) ||
+      name === keyEnv ||
+      name.startsWith('FLOWLY_VM_') ||
+      name === 'FLOWLY_RUN_TIMEOUT' ||
+      name === 'FLOWLY_MAX_ATTEMPTS';
+    if (allowed && value !== undefined) env[name] = value;
+  }
+  return env;
 }
 
 export function runFlueImplementer(model: string): ImplementerRunner {
@@ -44,13 +96,16 @@ export function runFlueImplementer(model: string): ImplementerRunner {
         './node_modules/@flue/cli/bin/flue.mjs',
         'run',
         'agents/factory-implementer.ts',
+        // Flue loads the project `.env` by default; an empty file keeps its secrets out.
+        '--env',
+        '/dev/null',
         '--message',
         prompt,
       ],
       {
         cwd: process.cwd(),
         env: {
-          ...process.env,
+          ...implementerEnvironment(model),
           FACTORY_WORKSPACE_PATH: workspace.path,
           FACTORY_IMPLEMENTER_MODEL: model,
           ...extraEnv,
