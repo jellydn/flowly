@@ -30,6 +30,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0020](./0020-local-project-registry.md)          | Local project registry and project-scoped state               | Accepted |
 | [0021](./0021-factory-run-retry.md)               | Retry a failed factory run as a new attempt                   | Accepted |
 | [0022](./0022-runs-explain-autonomy-audit.md)     | `runs explain` reads the stored autonomy audit                | Accepted |
+| [0023](./0023-trusted-candidate-checks.md)        | Trusted checks for the exact candidate                        | Accepted |
 | [0024](./0024-factory-repair-loop.md)             | Bounded review-and-repair loop inside one factory run         | Accepted |
 | [0025](./0025-factory-outcome-metrics.md)         | Factory outcome metrics command                               | Proposed |
 

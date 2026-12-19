@@ -1,5 +1,6 @@
 import type { FactoryCapabilityAudit } from './capabilities.ts';
 import type { FactoryRunEvent } from './events.ts';
+import type { CheckEvidence } from './trusted-checks.ts';
 
 /** Explicit, serializable state exchanged by the isolated factory stages. */
 export const FACTORY_RUN_STATES = [
@@ -54,6 +55,8 @@ export type ImplementationResult = {
   commitSha: string;
   changedFiles: string[];
   commands: Array<{ command: string; exitCode: number }>;
+  /** Trusted check evidence for `commitSha` (ADR 0023). Absent before verification. */
+  evidence?: CheckEvidence;
   /** Implementer spend in USD, set only when the implementer reported it. */
   costUsd?: number;
   /** The first failed check with the tail of its output, for a repair round (ADR 0024). */

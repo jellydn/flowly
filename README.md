@@ -195,6 +195,21 @@ By default, the local executor runs plan checks as the orchestrator's user, with
 
 It needs Linux with bubblewrap 0.8 or later, util-linux `prlimit`, and unprivileged user namespaces (`sudo apt-get install bubblewrap` on Ubuntu). If the sandbox cannot start, the run fails with the reason. It never falls back to host execution. Preparation refuses a project `.npmrc` and lockfile entries outside the public npm registry. Block cloud metadata with a host firewall, because the preparation step shares the host network.
 
+## Require owner checks for every candidate
+
+A repository owner can name checks that every factory run must pass ([ADR 0023](./docs/adr/0023-trusted-candidate-checks.md)). Commit `.flowly/checks.json` to the base branch:
+
+```json
+{ "version": 1, "mandatory": ["npm test"], "definitions": ["package.json"] }
+```
+
+- Flowly reads the file from the base commit, so a candidate that edits it does not change the rules for its own run.
+- A plan may add checks. If it leaves out a mandatory command or changes its text, such as `npm test || true`, the run fails before any check runs.
+- The run records the policy, verifier, base, and candidate digests with the exit code, timeout, and duration of each check. Flowly pushes and publishes only when this evidence is for the exact commit and every check passed in time.
+- If the candidate changes a `definitions` path or the policy file, the draft PR is not marked ready for human review, and the review names the files.
+
+A mandatory `npm test` needs installed dependencies, so use it with `FLOWLY_VERIFIER=sandbox` and `FLOWLY_VERIFIER_PREPARE=npm-ci`.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.

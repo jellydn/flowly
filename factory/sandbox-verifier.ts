@@ -101,6 +101,7 @@ export type SandboxVerifierOptions = {
 export class SandboxFactoryVerifier implements FactoryVerifier {
   private readonly limits: SandboxLimits;
   private readonly bwrapPath: string;
+  readonly environment: string;
 
   constructor(private readonly options: SandboxVerifierOptions = {}) {
     this.limits = { ...DEFAULT_SANDBOX_LIMITS, ...options.limits };
@@ -110,6 +111,15 @@ export class SandboxFactoryVerifier implements FactoryVerifier {
       }
     }
     this.bwrapPath = options.bwrapPath ?? 'bwrap';
+    // Variable names only: preparation credentials must not enter persisted evidence.
+    this.environment = JSON.stringify({
+      backend: 'sandbox',
+      node: process.version,
+      platform: `${process.platform}-${process.arch}`,
+      prepare: options.prepare ?? null,
+      preparationEnv: Object.keys(options.preparationEnv ?? {}).sort(),
+      limits: this.limits,
+    });
   }
 
   async run(commands: string[], workspacePath: string): Promise<VerificationCommandResult[]> {
