@@ -16,6 +16,8 @@
  *   FACTORY_WORKSPACE_ROOT – isolated clone root (defaults to <cwd>/.factory-workspaces)
  *   FACTORY_WORKSPACE_STORE – optional JSON directory for workspace lifecycle records
  *   FACTORY_RUN_STORE      – local JSON directory (dev only; Actions uses an issue comment)
+ *   FACTORY_RUN_DB         – SQLite run journal for one supervised worker (ADR 0016); the
+ *                            issue comment becomes a mirror, except with smolvm (no GitHub writes)
  *   REVIEW_BOT_LOGIN       – expected author of the factory-run comment (default github-actions[bot])
  *   FACTORY_AUTONOMY_POLICY – path to a repository autonomy-policy JSON file
  *   FACTORY_CAPABILITY_POLICY – optional restrict-only capability overlay JSON file
@@ -23,7 +25,7 @@
  *   FLOWLY_LEARNING_POLICY – repository-relative learning-policy JSON file
  *   FLOWLY_MEMORY_ISSUE    – issue that holds the bot-authored memory snapshot
  *   FLOWLY_MEMORY_STORE    – local JSON memory file (development only)
- *   FLOWLY_EXECUTOR        – local (default) or smolvm (experimental; needs FACTORY_RUN_STORE;
+ *   FLOWLY_EXECUTOR        – local (default) or smolvm (experimental; needs FACTORY_RUN_STORE or FACTORY_RUN_DB;
  *                            implementer tools and checks run in offline microVMs; the run
  *                            makes no GitHub writes and stops before push)
  *   FLOWLY_VM_IMAGE / FLOWLY_VM_BASE_PACK – smolvm guest source (exactly one)
@@ -37,6 +39,7 @@ import process from 'node:process';
 import { createAgentFactoryImplementer, runFlueImplementer } from '../factory/agent-implementer.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
 import { dispatchFactoryLabeledIssue, factoryTaskFromIssuesEvent } from '../factory/dispatch.ts';
+import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
 import { FactoryWorkspaceManager } from '../factory/workspace-lifecycle.ts';
@@ -52,7 +55,8 @@ import {
   FactoryDraftPrPublisher,
   createGitHubFactoryPullRequestClient,
 } from '../factory/publisher.ts';
-import { createGitHubFactoryRunStore } from '../factory/run-state-store.ts';
+import { createGitHubFactoryRunStore, withGitHubRunMirror } from '../factory/run-state-store.ts';
+import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
 import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
 import { FactoryVerificationRunner } from '../factory/verification.ts';
 import { GitHubClient } from '../github/client.ts';
@@ -87,9 +91,12 @@ for (const name of REQUIRED_ENV) {
 async function main(): Promise<void> {
   const executor = parseFactoryExecutor(process.env);
   const smolvmConfig = executor === 'smolvm' ? parseSmolvmConfig(process.env) : undefined;
-  if (smolvmConfig && !process.env.FACTORY_RUN_STORE) {
+  if (process.env.FACTORY_RUN_STORE && process.env.FACTORY_RUN_DB) {
+    fail('Set FACTORY_RUN_STORE or FACTORY_RUN_DB, not both.');
+  }
+  if (smolvmConfig && !process.env.FACTORY_RUN_STORE && !process.env.FACTORY_RUN_DB) {
     fail(
-      'FLOWLY_EXECUTOR=smolvm requires FACTORY_RUN_STORE, so the orphan VM sweep sees every run.',
+      'FLOWLY_EXECUTOR=smolvm requires FACTORY_RUN_STORE or FACTORY_RUN_DB, so the orphan VM sweep sees every run.',
     );
   }
   const eventName = process.env.GITHUB_EVENT_NAME!;
@@ -116,11 +123,12 @@ async function main(): Promise<void> {
   const repository = await createRepositoryReader(repositoryPath);
   const review = createModelFactoryReview(modelCall);
   const task = factoryTaskFromIssuesEvent(eventName, payload);
-  const store = createFactoryRunStore(client, task.issueNumber);
+  const store = createFactoryRunStore(client, task.issueNumber, !smolvmConfig);
   const events = new StoredFactoryEventLog(store, task.repository);
   const gitAdapter = new FactoryGitAdapter({
     sourceRepository: repositoryPath,
     workspaceRoot,
+    pushToken: process.env.GITHUB_TOKEN,
   });
   const git = new FactoryWorkspaceManager({
     git: gitAdapter,
@@ -156,7 +164,7 @@ async function main(): Promise<void> {
         progress: createIssueCommentProgress(client),
         git,
         implementer: createAgentFactoryImplementer(model),
-        verifier: new FactoryVerificationRunner(),
+        verifier: verifyInCandidateCopy(new FactoryVerificationRunner()),
         learning: createRepositoryLearningFromEnv(process.env, client, repositoryPath),
         publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client)),
       };
@@ -195,15 +203,20 @@ function parseManualConfirmation(value: string | undefined): FactoryManualConfir
   throw new Error('FACTORY_CONFIRM_BOUNDARY must be implementation or publication.');
 }
 
-function createFactoryRunStore(client: GitHubClient, issueNumber: number): FactoryRunStore {
+function createFactoryRunStore(
+  client: GitHubClient,
+  issueNumber: number,
+  mirrorToGitHub: boolean,
+): FactoryRunStore {
+  const botLogin = process.env.REVIEW_BOT_LOGIN ?? 'github-actions[bot]';
+  if (process.env.FACTORY_RUN_DB) {
+    const journal = new SqliteFactoryRunStore(process.env.FACTORY_RUN_DB);
+    return mirrorToGitHub ? withGitHubRunMirror(journal, client, issueNumber, botLogin) : journal;
+  }
   if (process.env.FACTORY_RUN_STORE) {
     return new FileFactoryRunStore(process.env.FACTORY_RUN_STORE);
   }
-  return createGitHubFactoryRunStore(
-    client,
-    issueNumber,
-    process.env.REVIEW_BOT_LOGIN ?? 'github-actions[bot]',
-  );
+  return createGitHubFactoryRunStore(client, issueNumber, botLogin);
 }
 
 main().catch((error: unknown) => {

@@ -120,6 +120,9 @@ function pipelineDependencies(): FactoryPipelineDependencies {
       async isPristine() {
         return true;
       },
+      async remoteBranchSha() {
+        return null;
+      },
     },
     implementer: { async implement() {} },
     verifier: {

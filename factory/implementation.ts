@@ -11,6 +11,7 @@ import {
 import type { FactoryGitWorkspace } from './git.ts';
 import {
   FactoryAttemptLimitError,
+  FactoryEffectConflictError,
   FactoryLeaseHeldError,
   FactoryLeaseLostError,
   type FactoryOrchestrator,
@@ -53,6 +54,8 @@ export type FactoryGitMutator = {
   ): Promise<{ commitSha: string; changedFiles: string[] }>;
   push(workspace: FactoryGitWorkspace, commitSha: string): Promise<void>;
   isPristine(workspace: FactoryGitWorkspace, commitSha: string): Promise<boolean>;
+  /** The commit of the workspace branch on the remote, or null when the branch is absent. */
+  remoteBranchSha(workspace: FactoryGitWorkspace): Promise<string | null>;
   complete?(id: string, fence?: number): Promise<void>;
   fail?(id: string, fence?: number): Promise<void>;
 };
@@ -313,7 +316,13 @@ async function resumeVerification(
       ? undefined
       : 'Verification commands modified the implementation or its commit history.';
   if (failure === undefined) {
-    await git.push(workspace, verifying.implementation.commitSha);
+    await pushJournaled(
+      dependencies.orchestrator,
+      git,
+      verifying.id,
+      workspace,
+      verifying.implementation.commitSha,
+    );
     await git.complete?.(workspace.id, owned.attempt);
   } else {
     await git.fail?.(workspace.id, owned.attempt);
@@ -324,4 +333,36 @@ async function resumeVerification(
     failure,
   );
   return result;
+}
+
+/**
+ * Push through the run journal. An uncertain push is reconciled by the exact
+ * commit on the remote branch: the same commit confirms it, an absent branch
+ * allows the push, and any other commit stops the run.
+ */
+async function pushJournaled(
+  orchestrator: FactoryOrchestrator,
+  git: FactoryGitMutator,
+  runId: string,
+  workspace: FactoryGitWorkspace,
+  commitSha: string,
+): Promise<void> {
+  await orchestrator.runEffect(
+    runId,
+    { kind: 'push', branch: workspace.branch, commitSha },
+    {
+      async perform() {
+        await git.push(workspace, commitSha);
+        return {};
+      },
+      async reconcile() {
+        const remote = await git.remoteBranchSha(workspace);
+        if (remote === null) return null;
+        if (remote === commitSha) return {};
+        throw new FactoryEffectConflictError(
+          `Factory run ${runId} expects ${commitSha} on ${workspace.branch}, but the remote has ${remote}.`,
+        );
+      },
+    },
+  );
 }

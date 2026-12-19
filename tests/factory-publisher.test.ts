@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { FactoryOrchestrator } from '../factory/orchestrator.ts';
+import { FactoryEffectConflictError, FactoryOrchestrator } from '../factory/orchestrator.ts';
 import {
   FactoryDraftPrPublisher,
   factoryRunMarker,
@@ -54,7 +54,9 @@ describe('FactoryDraftPrPublisher', () => {
       const client = fakeClient([record({ number: 96, body })]);
       await assert.rejects(
         new FactoryDraftPrPublisher(client).publish(run),
-        /draft PR #96 .* has no marker for factory run/,
+        (error) =>
+          error instanceof FactoryEffectConflictError &&
+          /draft PR #96 .* has no marker for factory run/.test(error.message),
       );
       assert.equal(client.created.length, 0);
     }

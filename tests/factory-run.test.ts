@@ -378,6 +378,9 @@ function fakeGit(calls: string[]): FactoryGitMutator {
     async isPristine() {
       return true;
     },
+    async remoteBranchSha() {
+      return null;
+    },
   };
 }
 

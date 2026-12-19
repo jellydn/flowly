@@ -6,8 +6,10 @@ import { describe, test } from 'node:test';
 import {
   createGitHubFactoryRunStore,
   encodeFactoryRunComment,
+  parseFactoryRunComment,
+  withGitHubRunMirror,
 } from '../factory/run-state-store.ts';
-import { FileFactoryRunStore } from '../factory/store.ts';
+import { FileFactoryRunStore, MemoryFactoryRunStore } from '../factory/store.ts';
 import type { FactoryRun } from '../factory/types.ts';
 import type { IssueComment } from '../github/client.ts';
 
@@ -95,6 +97,30 @@ describe('FileFactoryRunStore', () => {
 });
 
 describe('GitHub factory run store', () => {
+  test('mirrors journal saves to the comment, and a failed mirror write does not fail the run', async () => {
+    const client = fakeCommentClient();
+    const journal = new MemoryFactoryRunStore();
+    const reports: string[] = [];
+    const store = withGitHubRunMirror(journal, client, 94, 'github-actions[bot]', (message) =>
+      reports.push(message),
+    );
+    const { run } = await store.createOrGet(queuedRun('run-1'));
+    await store.save({ ...run, state: 'classified', version: 2 }, 1);
+    const mirrored = async () =>
+      parseFactoryRunComment((await client.listIssueComments(94))[0]!.body)?.version;
+    assert.equal(await mirrored(), 2);
+
+    client.updateIssueComment = async () => {
+      throw new Error('GitHub is down');
+    };
+    await store.save({ ...run, state: 'classified', version: 3 }, 2);
+    assert.equal((await journal.load('run-1'))?.version, 3);
+    assert.equal(await mirrored(), 2);
+    assert.match(reports[0] ?? '', /mirror comment was not updated: GitHub is down/);
+    // The journal, not the comment, decides the version.
+    await assert.rejects(store.save({ ...run, version: 3 }, 2), /changed concurrently/);
+  });
+
   test('creates one issue comment and reuses it across store instances', async () => {
     const client = fakeCommentClient();
     const first = createGitHubFactoryRunStore(client, 94);

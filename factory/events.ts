@@ -14,6 +14,8 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'gate.evaluated',
   'review.completed',
   'publication.completed',
+  'effect.intended',
+  'effect.confirmed',
   'run.suspended',
   'run.resumed',
   'run.completed',
@@ -151,9 +153,22 @@ export type FactoryRunProjection = {
   attempts: number;
   stages: FactoryStageProjection[];
   verification?: { passed: boolean; commands?: unknown; summary: string };
-  review?: { verdict?: string; readyForHumanReview?: boolean; summary: string };
+  review?: {
+    verdict?: string;
+    readyForHumanReview?: boolean;
+    summary: string;
+    unresolvedFindings: string[];
+  };
   publication?: { prNumber?: number; draft?: boolean; summary: string };
-  gates: Array<{ boundary?: string; allowed?: boolean; reason?: string; policyVersion?: string }>;
+  /** Remote effects; `uncertain` means the intent was journaled but no result was confirmed. */
+  effects: Array<{ kind: string; status: 'uncertain' | 'confirmed'; summary: string }>;
+  gates: Array<{
+    boundary?: string;
+    allowed?: boolean;
+    reason?: string;
+    policyVersion?: string;
+    effectiveLevel?: string;
+  }>;
   usage: FactoryUsage;
   workspace?: { id?: string; state?: string; path?: string };
   failure?: string;
@@ -169,6 +184,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
     status: 'unknown',
     attempts: 1,
     stages: [],
+    effects: [],
     gates: [],
     usage: emptyUsage(),
   };
@@ -214,6 +230,7 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
           allowed: event.metadata.allowed === true,
           reason: optionalString(event.metadata.reason) ?? event.summary,
           policyVersion: event.policyVersion ?? optionalString(event.metadata.policyVersion),
+          effectiveLevel: optionalString(event.metadata.effectiveLevel),
         });
         if (event.metadata.allowed === false) projection.status = 'blocked';
         break;
@@ -222,6 +239,9 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
           verdict: optionalString(event.metadata.verdict),
           readyForHumanReview: event.metadata.readyForHumanReview === true,
           summary: event.summary,
+          unresolvedFindings: Array.isArray(event.metadata.unresolvedFindings)
+            ? event.metadata.unresolvedFindings.map(String)
+            : [],
         };
         break;
       case 'publication.completed':
@@ -231,6 +251,17 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
           summary: event.summary,
         };
         break;
+      case 'effect.intended':
+      case 'effect.confirmed': {
+        const kind = String(event.metadata.kind);
+        projection.effects = projection.effects.filter((effect) => effect.kind !== kind);
+        projection.effects.push({
+          kind,
+          status: event.type === 'effect.confirmed' ? 'confirmed' : 'uncertain',
+          summary: event.summary,
+        });
+        break;
+      }
       case 'run.completed':
         projection.status = 'completed';
         projection.currentStage = 'run';
@@ -275,12 +306,23 @@ export function explainFactoryRun(events: FactoryRunEvent[]): string {
       `Last gate (${lastGate.boundary ?? 'unknown'}): ${lastGate.allowed ? 'allowed' : 'blocked'}.${reason}`,
     );
     if (lastGate.policyVersion) lines.push(`Policy version: ${lastGate.policyVersion}.`);
+    if (lastGate.effectiveLevel)
+      lines.push(`Effective autonomy level: ${lastGate.effectiveLevel}.`);
   }
   if (projection.verification) {
     lines.push(`Verification: ${projection.verification.passed ? 'passed' : 'failed'}.`);
   }
-  if (projection.review) lines.push(`Review: ${projection.review.summary}`);
+  if (projection.review) {
+    lines.push(`Review: ${projection.review.summary}`);
+    for (const finding of projection.review.unresolvedFindings) {
+      // Model-written text must not start a line that looks like a recorded gate or event.
+      lines.push(`Review finding: ${finding.replace(/\s+/g, ' ')}`);
+    }
+  }
   if (projection.publication) lines.push(`Publication: ${projection.publication.summary}`);
+  for (const effect of projection.effects) {
+    lines.push(`Effect ${effect.kind}: ${effect.status}. ${effect.summary}`);
+  }
   if (projection.failure) lines.push(`Failure: ${projection.failure}`);
   const usage = formatUsage(projection.usage);
   if (usage) lines.push(`Usage: ${usage}`);
@@ -367,6 +409,21 @@ export function eventsForRunTransition(
       },
     });
   }
+  for (const effect of next.effects ?? []) {
+    const before = previous?.effects?.find((item) => item.kind === effect.kind);
+    if (before?.status === effect.status) continue;
+    const target = `${effect.branch}${effect.commitSha ? ` at ${effect.commitSha}` : ''}`;
+    events.push({
+      ...base,
+      stage: effect.kind === 'push' ? 'implementer' : 'publisher',
+      type: effect.status === 'confirmed' ? 'effect.confirmed' : 'effect.intended',
+      summary:
+        effect.status === 'confirmed'
+          ? `Confirmed ${effect.kind} to ${target}${effect.prNumber ? ` as PR #${effect.prNumber}` : ''}.`
+          : `Journaled ${effect.kind} to ${target} before the remote call.`,
+      metadata: { ...base.metadata, ...effect },
+    });
+  }
   const previousGates = previous?.autonomy?.gateDecisions ?? [];
   for (const decision of next.autonomy?.gateDecisions ?? []) {
     const seen = previousGates.find(
@@ -387,6 +444,7 @@ export function eventsForRunTransition(
         allowed: decision.allowed,
         reason: decision.reason,
         policyVersion: next.autonomy?.policyVersion,
+        effectiveLevel: next.autonomy?.effectiveLevel,
       },
       policyVersion: next.autonomy?.policyVersion,
     });
