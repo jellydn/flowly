@@ -225,6 +225,77 @@ describe('runFactoryPipeline', () => {
     );
   });
 
+  test('a failed check comments on the issue, and a retry runs a new attempt', async () => {
+    const calls: string[] = [];
+    const dependencies = pipelineDependencies(calls);
+    dependencies.runUrl = 'https://github.com/jellydn/flowly/actions/runs/7';
+    const comments: string[] = [];
+    dependencies.progress = {
+      async publish(_task, body) {
+        comments.push(body);
+      },
+    };
+    let verifications = 0;
+    dependencies.verifier = {
+      async run(commands) {
+        verifications += 1;
+        return commands.map((command) => ({
+          command,
+          exitCode: verifications === 1 ? 2 : 0,
+          stdout: '',
+          stderr: '',
+          durationMs: 1,
+          timedOut: false,
+        }));
+      },
+    };
+
+    const failed = await runFactoryPipeline(task, dependencies);
+    assert.equal(failed.state, 'failed');
+    assert.equal(
+      comments.at(-1),
+      [
+        'Factory verification failed on attempt 1: `npm test` exited with code 2.',
+        `Run \`${failed.id}\`: \`npm run factory -- runs explain ${failed.id}\`, log: https://github.com/jellydn/flowly/actions/runs/7.`,
+        `To try again from a fresh clone, run \`npm run factory -- runs retry ${failed.id}\`, then add the \`factory\` label again.`,
+      ].join('\n'),
+    );
+    // Relabeling alone keeps the failed run.
+    assert.equal((await runFactoryPipeline(task, dependencies)).state, 'failed');
+
+    await dependencies.orchestrator.retry(failed.id);
+    const completed = await runFactoryPipeline(task, dependencies);
+    const duplicate = await runFactoryPipeline(task, dependencies);
+
+    assert.equal(completed.id, failed.id);
+    assert.equal(completed.state, 'completed');
+    assert.equal(completed.branch, 'factory/94-add-factory-pipeline-attempt-2');
+    assert.deepEqual(completed.previousAttempts?.[0]?.autonomyEvents, ['verification-failure']);
+    assert.deepEqual(completed.autonomy?.evidence, {
+      ...completed.autonomy?.evidence,
+      runsConsidered: 1,
+      verificationSamples: 1,
+      verificationSuccesses: 0,
+      events: ['verification-failure'],
+    });
+    assert.ok(completed.events?.some((event) => event.type === 'run.resumed'));
+    assert.equal(duplicate.state, 'completed');
+    // Each attempt implements and verifies in its own clone; the replay reuses the draft PR.
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('workspace:')),
+      [
+        `workspace:${failed.id}:factory/94-add-factory-pipeline`,
+        `workspace:${failed.id}:factory/94-add-factory-pipeline`,
+        `workspace:${failed.id}-a2:factory/94-add-factory-pipeline-attempt-2`,
+        `workspace:${failed.id}-a2:factory/94-add-factory-pipeline-attempt-2`,
+      ],
+    );
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('push:') || call.startsWith('create:')),
+      [`push:${COMMIT}`, 'create:factory/94-add-factory-pipeline-attempt-2'],
+    );
+  });
+
   test('applies review demotion before publication and keeps retries blocked', async () => {
     const calls: string[] = [];
     const dependencies = pipelineDependencies(calls);

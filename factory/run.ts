@@ -17,7 +17,7 @@ import {
   type IndependentReviewPipelineDependencies,
 } from './pipeline.ts';
 import type { FactoryDraftPrPublisher } from './publisher.ts';
-import type { FactoryRun, FactoryTask } from './types.ts';
+import { factoryRunAttempt, type FactoryRun, type FactoryTask } from './types.ts';
 import type { FactoryAutonomyPolicy, FactoryManualConfirmation } from './types.ts';
 import { resolveFactoryCapabilityAudit, type FactoryCapabilityPolicy } from './capabilities.ts';
 import type { FactoryRepositoryLearning } from '../memory/service.ts';
@@ -25,6 +25,7 @@ import {
   decideFactoryAutonomyGate,
   evaluateFactoryAutonomy,
   factoryAutonomyGateAllowed,
+  factoryRunAttemptHistory,
 } from './autonomy.ts';
 
 export type FactoryPipelineDependencies = {
@@ -45,6 +46,8 @@ export type FactoryPipelineDependencies = {
   capabilityPolicy?: FactoryCapabilityPolicy;
   manualConfirmation?: FactoryManualConfirmation;
   learning?: FactoryRepositoryLearning;
+  /** Link to the job log of this delivery, such as the GitHub Actions run. */
+  runUrl?: string;
 };
 
 /**
@@ -75,7 +78,11 @@ export async function advanceFactoryRun(
 ): Promise<FactoryRun> {
   let current = await dependencies.orchestrator.get(run.id);
   if (!current.autonomy) {
-    const history = await dependencies.orchestrator.history(current.task.repository, current.id);
+    const history = [
+      ...(await dependencies.orchestrator.history(current.task.repository, current.id)),
+      // A retried run's earlier attempts count; its current attempt does not.
+      ...factoryRunAttemptHistory(current).slice(0, -1),
+    ];
     current = await dependencies.orchestrator.recordAutonomyAudit(
       current.id,
       evaluateFactoryAutonomy(dependencies.autonomyPolicy, history),
@@ -135,13 +142,18 @@ export async function advanceFactoryRun(
     });
   }
   if (current.state === 'failed') {
-    return dependencies.orchestrator.applyAutonomyEvent(
+    const failed = await dependencies.orchestrator.applyAutonomyEvent(
       current.id,
       'verification-failure',
       dependencies.autonomyPolicy,
       undefined,
       'implementation',
     );
+    await dependencies.progress.publish(
+      failed.task,
+      verificationFailureComment(failed, dependencies.runUrl),
+    );
+    return failed;
   }
   if (current.state === 'reviewing') {
     current = await decideAndRecordGate(current, 'publication', dependencies);
@@ -164,6 +176,20 @@ export async function advanceFactoryRun(
     });
   }
   return current;
+}
+
+/** A short issue comment that names the failed check and how to retry (ADR 0021). */
+export function verificationFailureComment(run: FactoryRun, runUrl?: string): string {
+  const failedCheck = run.implementation?.commands.find((command) => command.exitCode !== 0);
+  // Plan-written commands go in a code span, so they cannot add Markdown or mentions.
+  const check = failedCheck
+    ? `\`${failedCheck.command.replace(/[`\r\n]+/g, ' ')}\` exited with code ${failedCheck.exitCode}.`
+    : (run.failure ?? 'Verification failed.');
+  return [
+    `Factory verification failed on attempt ${factoryRunAttempt(run)}: ${check}`,
+    `Run \`${run.id}\`: \`npm run factory -- runs explain ${run.id}\`${runUrl ? `, log: ${runUrl}` : ''}.`,
+    `To try again from a fresh clone, run \`npm run factory -- runs retry ${run.id}\`, then add the \`factory\` label again.`,
+  ].join('\n');
 }
 
 async function useRepositoryLearning<T>(
