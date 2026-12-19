@@ -356,7 +356,12 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
     assert.equal(result.state, 'completed');
     assert.equal(result.implementation?.githubChecks?.outcome, 'pass');
     assert.equal(result.implementation?.githubChecks?.headSha, CANDIDATE);
-    assert.deepEqual(checks.reads, [`checks:${CANDIDATE}`, 'head:110', `checks:${CANDIDATE}`, 'head:110']);
+    assert.deepEqual(checks.reads, [
+      `checks:${CANDIDATE}`,
+      'head:110',
+      `checks:${CANDIDATE}`,
+      'head:110',
+    ]);
     assert.match(result.events!.at(-1)!.summary, /GitHub checks passed on aaaaaaaaaaaa/);
   });
 
@@ -390,7 +395,10 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
 
     assert.equal(result.state, 'failed');
     assert.equal(result.implementation?.githubChecks?.outcome, 'missing');
-    assert.equal(result.failure, 'GitHub checks never reported on aaaaaaaaaaaa of draft PR #110: lint.');
+    assert.equal(
+      result.failure,
+      'GitHub checks never reported on aaaaaaaaaaaa of draft PR #110: lint.',
+    );
     // The wait is bounded: one minute in 30-second polls.
     assert.deepEqual(checks.sleeps, 2);
   });
@@ -441,13 +449,18 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
           return { summary: 'Ready.', verdict: 'COMMENT' as const, findings: [] };
         },
       },
-      judgmentsFrom: () => [{ description: 'A run is persisted.', satisfied: true, evidence: 'Yes.' }],
+      judgmentsFrom: () => [
+        { description: 'A run is persisted.', satisfied: true, evidence: 'Yes.' },
+      ],
     };
     await assert.rejects(
       () => runIndependentReviewAndPublish(run, dependencies),
       /no GitHub checks reader/,
     );
-    await assert.rejects(() => orchestrator.complete(run.id), /not human-ready: GitHub checks were not observed/);
+    await assert.rejects(
+      () => orchestrator.complete(run.id),
+      /not human-ready: GitHub checks were not observed/,
+    );
     assert.equal((await orchestrator.get(run.id)).state, 'pr-created');
   });
 

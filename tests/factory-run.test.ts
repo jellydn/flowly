@@ -496,9 +496,7 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
     assert.deepEqual(repairs[1], {
       round: 1,
       reason: 'verification',
-      findings: [
-        `GitHub checks failed on ${COMMIT.slice(0, 12)} of draft PR #110: check.`,
-      ],
+      findings: [`GitHub checks failed on ${COMMIT.slice(0, 12)} of draft PR #110: check.`],
       failedChecks: [{ command: 'GitHub check: check', exitCode: 1, output: 'check: failure' }],
     });
     assert.equal(result.previousAttempts?.[0]?.implementation?.githubChecks?.outcome, 'fail');
