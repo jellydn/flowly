@@ -18,7 +18,11 @@ export type PinnedCheckPolicy = {
   digest: string;
   mandatory: string[];
   definitions: string[];
+  /** GitHub checks that must pass on the draft PR head before the run is human-ready (ADR 0029). */
+  github?: GitHubCheckPolicy;
 };
+
+export type GitHubCheckPolicy = { checks: string[]; timeoutMinutes: number };
 
 /**
  * Trusted record that the checks of one verification ran on one exact
@@ -39,7 +43,12 @@ export type CheckEvidence = {
   /** Changed files that define checks; non-empty means a human must review them. */
   changedDefinitions: string[];
   checks: Array<{ command: string; exitCode: number; timedOut: boolean; durationMs: number }>;
+  /** The policy's GitHub checks for the draft PR head; absent when it names none. */
+  github?: GitHubCheckPolicy;
 };
+
+/** Fits inside the 30-minute `factory` job together with implementation and review. */
+const DEFAULT_GITHUB_TIMEOUT_MINUTES = 10;
 
 const policySchema = v.strictObject({
   version: v.literal(1),
@@ -59,6 +68,19 @@ const policySchema = v.strictObject({
       ),
     ),
     [],
+  ),
+  github: v.optional(
+    v.strictObject({
+      checks: v.pipe(
+        v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200))),
+        v.minLength(1),
+        v.maxLength(20),
+      ),
+      timeoutMinutes: v.optional(
+        v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(60)),
+        DEFAULT_GITHUB_TIMEOUT_MINUTES,
+      ),
+    }),
   ),
 });
 
@@ -93,6 +115,7 @@ export function parseCheckPolicy(content: string, baseSha: string): PinnedCheckP
     digest: sha256(content),
     mandatory: result.output.mandatory,
     definitions: result.output.definitions,
+    ...(result.output.github ? { github: result.output.github } : {}),
   };
 }
 
@@ -145,6 +168,7 @@ export function buildCheckEvidence(input: {
       timedOut,
       durationMs,
     })),
+    ...(policy.github ? { github: policy.github } : {}),
   };
 }
 

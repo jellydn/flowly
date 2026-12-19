@@ -50,6 +50,7 @@ export type FactoryPipelineDependencies = {
   learning?: FactoryRepositoryLearning;
   /** Link to the job log of this delivery, such as the GitHub Actions run. */
   runUrl?: string;
+  githubChecks?: IndependentReviewPipelineDependencies['githubChecks'];
 };
 
 /**
@@ -102,9 +103,6 @@ export async function advanceFactoryRun(
     current.state === 'completed'
   ) {
     return current;
-  }
-  if (current.state === 'pr-created') {
-    return dependencies.orchestrator.complete(current.id);
   }
   if (current.state === 'classified' || current.state === 'planning') {
     current = await planFactoryIssue(current, {
@@ -176,6 +174,9 @@ async function implementAndReview(
   if (current.state === 'reviewing') {
     current = await decideAndRecordGate(current, 'publication', dependencies);
     if (!factoryAutonomyGateAllowed(current, 'publication')) return current;
+  }
+  // A published run waits for its GitHub checks again on a replayed delivery (ADR 0029).
+  if (current.state === 'reviewing' || current.state === 'pr-created') {
     current = await runIndependentReviewAndPublish(current, {
       orchestrator: dependencies.orchestrator,
       reviewer: dependencies.reviewer,
@@ -185,6 +186,7 @@ async function implementAndReview(
       autonomyPolicy: dependencies.autonomyPolicy,
       manualConfirmation: dependencies.manualConfirmation,
       progress: dependencies.progress,
+      githubChecks: dependencies.githubChecks,
       repositoryInstincts: await useRepositoryLearning(
         dependencies,
         current.task,

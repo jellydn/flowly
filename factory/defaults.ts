@@ -30,7 +30,9 @@ export function createDeterministicFactoryPlanner(): FactoryPlanner {
       return {
         summary: task.title,
         steps: ['Implement the requested change in an isolated factory workspace.'],
-        acceptanceCriteria: [{ description: `Issue #${task.issueNumber} is addressed.` }],
+        acceptanceCriteria: [
+          { description: `Issue #${task.issueNumber} is addressed.`, checks: ['npm test'] },
+        ],
         verificationCommands: ['npm test'],
         relevantFiles: [],
         risks: [

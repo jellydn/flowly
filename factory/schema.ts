@@ -43,10 +43,18 @@ const classificationSchema = v.object({
   missingInformation: v.array(v.string()),
 });
 
+// ADR 0030: the trusted evidence that can decide each criterion.
+const acceptanceCriterionSchema = v.object({
+  description: v.string(),
+  checks: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  artifacts: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  manualReview: v.optional(v.boolean()),
+});
+
 const implementationPlanSchema = v.object({
   summary: v.string(),
   steps: v.array(v.string()),
-  acceptanceCriteria: v.array(v.object({ description: v.string() })),
+  acceptanceCriteria: v.array(acceptanceCriterionSchema),
   verificationCommands: v.array(v.string()),
   relevantFiles: v.optional(v.array(v.string())),
   risks: v.optional(v.array(v.string())),
@@ -94,10 +102,31 @@ const implementationResultSchema = v.object({
           durationMs: v.pipe(v.number(), v.minValue(0)),
         }),
       ),
+      github: v.optional(
+        v.object({
+          checks: v.array(v.string()),
+          timeoutMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        }),
+      ),
     }),
   ),
   costUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
   failedCheck: v.optional(failedCheckSchema),
+  githubChecks: v.optional(
+    v.object({
+      prNumber: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      headSha: v.pipe(v.string(), v.minLength(1)),
+      outcome: v.picklist(['pass', 'fail', 'missing', 'timeout', 'moved'] as const),
+      checks: v.array(
+        v.object({
+          name: v.string(),
+          state: v.picklist(['success', 'failure', 'pending', 'missing'] as const),
+        }),
+      ),
+      observedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      movedTo: v.optional(v.pipe(v.string(), v.minLength(1))),
+    }),
+  ),
 });
 
 // The round counter bounds the repair loop, so a store must never drop it (ADR 0024).
@@ -257,6 +286,18 @@ export const factoryRunSchema = v.object({
     ),
   ),
   repair: v.optional(repairRequestSchema),
+  criterionDecisions: v.optional(
+    v.array(
+      v.object({
+        criterion: v.string(),
+        candidateSha: v.pipe(v.string(), v.minLength(1)),
+        decision: v.picklist(['passed', 'failed'] as const),
+        by: v.pipe(v.string(), v.minLength(1)),
+        note: v.pipe(v.string(), v.minLength(1)),
+        decidedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      }),
+    ),
+  ),
   events: v.optional(v.array(factoryRunEventSchema)),
 });
 
