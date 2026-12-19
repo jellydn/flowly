@@ -27,6 +27,13 @@ import type {
 import { failedCheckEvidence } from './repair.ts';
 import type { VerificationCommandResult } from './verification.ts';
 import { assertFactoryAutonomyGate } from './autonomy.ts';
+import {
+  buildCheckEvidence,
+  checkEvidenceBlocker,
+  missingMandatoryChecks,
+  unpinnedCheckPolicy,
+  type PinnedCheckPolicy,
+} from './trusted-checks.ts';
 
 export type FactoryImplementerInput = {
   task: FactoryTask;
@@ -82,6 +89,8 @@ export type FactoryVerifier = {
      */
     options?: { network: NetworkCapability; attempt?: number },
   ): Promise<VerificationCommandResult[]>;
+  /** Describes the backend, runtime, and limits; check evidence records its digest. */
+  readonly environment?: string;
 };
 
 export type ControlledImplementationDependencies = {
@@ -93,6 +102,11 @@ export type ControlledImplementationDependencies = {
   commitMessage?: string;
   repositoryInstincts?: string;
   additionalVerificationCommands?: string[];
+  /**
+   * Reads the owner check policy at the workspace's pinned base. Production
+   * wires `readPinnedCheckPolicy`; without it no check is mandatory.
+   */
+  checkPolicy?: (workspace: FactoryGitWorkspace) => Promise<PinnedCheckPolicy>;
 };
 
 /**
@@ -299,6 +313,17 @@ async function resumeVerification(
     dependencies.baseRef,
     owned.attempt,
   );
+  const policy = await (dependencies.checkPolicy ?? unpinnedCheckPolicy)(workspace);
+  const dropped = missingMandatoryChecks(verifying.plan.verificationCommands, policy);
+  if (dropped.length) {
+    // The plan is judged before any candidate code runs, and its commit is never pushed.
+    await git.fail?.(workspace.id, owned.attempt);
+    return dependencies.orchestrator.recordVerification(
+      verifying.id,
+      false,
+      `The plan drops mandatory checks of the owner policy at ${policy.baseSha}: ${dropped.join(', ')}`,
+    );
+  }
   const approvedCommands = new Set(verifying.plan.verificationCommands);
   const commands = [
     ...new Set([
@@ -322,20 +347,29 @@ async function resumeVerification(
     workspace,
     verifying.implementation.commitSha,
   );
-  const failed = verification.find((result) => result.exitCode !== 0);
-  const verified = {
+  const failed = verification.find((result) => result.timedOut || result.exitCode !== 0);
+  const evidence = buildCheckEvidence({
+    policy,
+    verifierEnvironment: dependencies.verifier.environment,
+    candidateSha: verifying.implementation.commitSha,
+    changedFiles: verifying.implementation.changedFiles,
+    results: verification,
+  });
+  const recorded = {
     ...verifying.implementation,
     commands: verification.map(({ command, exitCode }) => ({ command, exitCode })),
+    evidence,
   };
   // A restart verifies the same commit again; only this verification's failure counts.
-  delete verified.failedCheck;
-  if (failed) verified.failedCheck = failedCheckEvidence(failed);
-  await dependencies.orchestrator.recordImplementation(verifying.id, verified);
-  const failure = failed
-    ? `Verification command failed with exit code ${failed.exitCode}: ${failed.command}`
-    : pristine
+  delete recorded.failedCheck;
+  if (failed) recorded.failedCheck = failedCheckEvidence(failed);
+  const verified = await dependencies.orchestrator.recordImplementation(verifying.id, recorded);
+
+  const failure =
+    checkEvidenceBlocker(verified) ??
+    (pristine
       ? undefined
-      : 'Verification commands modified the implementation or its commit history.';
+      : 'Verification commands modified the implementation or its commit history.');
   if (failure === undefined) {
     await pushJournaled(
       dependencies.orchestrator,

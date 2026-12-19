@@ -38,5 +38,6 @@ export function verifyInCandidateCopy(verifier: FactoryVerifier): FactoryVerifie
   return {
     run: (commands, workspacePath, options) =>
       withCandidateCopy(workspacePath, (copyPath) => verifier.run(commands, copyPath, options)),
+    environment: verifier.environment,
   };
 }

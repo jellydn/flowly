@@ -33,7 +33,7 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'workspace.cancelled',
   'workspace.retained',
   'workspace.cleaned',
-  /** A human action that no other event records; `metadata.kind` names it (#183, ADR 0024). */
+  /** A human action that no other event records; `metadata.kind` names it (ADR 0024, ADR 0025). */
   'operator.intervened',
 ] as const;
 export type FactoryRunEventType = (typeof FACTORY_RUN_EVENT_TYPES)[number];
@@ -44,8 +44,12 @@ export type FactoryUsage = {
   outputTokens?: number;
   cacheTokens?: number;
   durationMs?: number;
+  /** USD for the work this event closes, not a running total. */
   cost?: number;
-  /** `unknown` keeps `cost` unset; it is never recorded as zero (ADR 0026). */
+  /**
+   * `reported` (the default) comes from the provider bill; `estimated` from a price table;
+   * `unknown` keeps `cost` unset, never zero (ADR 0026).
+   */
   costSource?: 'reported' | 'estimated' | 'unknown';
   /** PROVIDER_PRICING_VERSION of an `estimated` cost. */
   pricingVersion?: string;
@@ -548,6 +552,7 @@ export function eventsForRunTransition(
         ...base.metadata,
         boundary: decision.boundary,
         allowed: decision.allowed,
+        manualConfirmation: decision.manualConfirmation,
         reason: decision.reason,
         policyVersion: next.autonomy?.policyVersion,
         effectiveLevel: next.autonomy?.effectiveLevel,
@@ -763,7 +768,7 @@ function canonicalEvent(event: FactoryRunEvent): unknown {
   };
 }
 
-function compareEvents(left: FactoryRunEvent, right: FactoryRunEvent): number {
+export function compareEvents(left: FactoryRunEvent, right: FactoryRunEvent): number {
   if (left.runId === right.runId) return left.sequence - right.sequence;
   return left.runId.localeCompare(right.runId) || left.timestamp - right.timestamp;
 }

@@ -156,7 +156,9 @@ Approval is simple on purpose. [ADR 0010](./docs/adr/0010-vps-pilot-and-provider
 - **A red review can still open a draft.** When the policy allows publication, a review with findings still publishes a draft PR. The PR body lists the findings and says "Ready for human review: no".
 - **Flowly never approves, merges, or deploys.** Human GitHub review stays the final step.
 
-Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding.
+Use `npm run factory -- runs explain <run-id>` to see the evidence. It shows the last gate and its decision reason, the policy version, the effective autonomy level, the review summary, and each unresolved review finding. It also prints the run's stored autonomy explanation: which demotions apply, and which events no longer demote and why. A run saved without one shows `Autonomy explanation: not recorded.` ([ADR 0022](./docs/adr/0022-runs-explain-autonomy-audit.md)).
+
+Use `npm run factory -- metrics` to report the five "Flowly builds Flowly" measures (task success rate, cost per accepted PR, human interventions per task, time from issue to PR, and post-merge defect rate) against their targets. Add `--json` for the raw report and `--as-of <date>` to fix the report time. It reads PR, review, and `factory-defect` issue state, so it needs `GITHUB_TOKEN` in every store mode. An unknown cost or time shows as unknown, never as zero. Record a human action that no event records, such as a manual repair, with `npm run factory -- intervention <run-id> <clarification|manual-repair|retry|policy-exception> [note]`. See [ADR 0025](./docs/adr/0025-factory-outcome-metrics.md).
 
 Residual risks:
 
@@ -192,6 +194,21 @@ By default, the local executor runs plan checks as the orchestrator's user, with
 | `FLOWLY_VERIFIER_PREPARE_ENV` | unset   | Comma-separated names of orchestrator variables, such as registry credentials, that only the preparation step receives.                                                                                                    |
 
 It needs Linux with bubblewrap 0.8 or later, util-linux `prlimit`, and unprivileged user namespaces (`sudo apt-get install bubblewrap` on Ubuntu). If the sandbox cannot start, the run fails with the reason. It never falls back to host execution. Preparation refuses a project `.npmrc` and lockfile entries outside the public npm registry. Block cloud metadata with a host firewall, because the preparation step shares the host network.
+
+## Require owner checks for every candidate
+
+A repository owner can name checks that every factory run must pass ([ADR 0023](./docs/adr/0023-trusted-candidate-checks.md)). Commit `.flowly/checks.json` to the base branch:
+
+```json
+{ "version": 1, "mandatory": ["npm test"], "definitions": ["package.json"] }
+```
+
+- Flowly reads the file from the base commit, so a candidate that edits it does not change the rules for its own run.
+- A plan may add checks. If it leaves out a mandatory command or changes its text, such as `npm test || true`, the run fails before any check runs.
+- The run records the policy, verifier, base, and candidate digests with the exit code, timeout, and duration of each check. Flowly pushes and publishes only when this evidence is for the exact commit and every check passed in time.
+- If the candidate changes a `definitions` path or the policy file, the draft PR is not marked ready for human review, and the review names the files.
+
+A mandatory `npm test` needs installed dependencies, so use it with `FLOWLY_VERIFIER=sandbox` and `FLOWLY_VERIFIER_PREPARE=npm-ci`.
 
 ## Run the factory in smolvm VMs (experimental)
 
@@ -404,6 +421,7 @@ See [eval/README.md](./eval/README.md) for the `FACTORY-001` through `FACTORY-00
 | `npm run demo:factory`         | Inspect factory controls without side effects                     |
 | `npm run demo:end-to-end`      | Run indexing, retrieval, citation, and evaluation demo            |
 | `npm run factory -- runs list` | Inspect persisted factory runs                                    |
+| `npm run factory -- metrics`   | Report factory outcome measures against their targets             |
 | `npm run memory -- list`       | Inspect repository instincts                                      |
 | `npm run project -- list`      | List registered local projects                                    |
 | `prek run --all-files`         | Run the local oxlint and oxfmt hooks                              |
@@ -421,8 +439,8 @@ reliability/  Retry, timeout, validation, fallback, and safe errors
 tools/        Confined repository inspection tools and TF-IDF retrieval
 eval/         Deterministic/live benchmarks and security evaluations
 demo/         Key-free examples
-docs/         Architecture decision records (0001–NNNN) and the static site
-  adr/          # architecture decision records (0001–0026)
+docs/         Architecture decision records and the static site
+  adr/          # architecture decision records
 ```
 
 ## Development
@@ -438,7 +456,7 @@ npm run check
 2. tests
 3. deterministic evaluation gate
 4. Vite build
-5. documentation-tree check
+5. documentation check: the layout docs match the tree, and every ADR record has a readable number, title, and status
 
 Linting and formatting are managed separately by `prek` and use `oxlint`/`oxfmt` from `PATH`.
 
@@ -447,7 +465,7 @@ Linting and formatting are managed separately by `prek` and use `oxlint`/`oxfmt`
 - [Usage flows by starting point](./docs/flows/README.md)
 - [Runnable examples](./demo/README.md)
 - [Evaluation and safety guide](./eval/README.md)
-- [Architecture decisions](./docs/adr/README.md)
+- [Architecture decisions](./docs/adr/README.md); `npm run adr:list` prints the index
 - [Software factory research and roadmap](./docs/research/software-factories/README.md)
 - [Flue quick start](https://flueframework.com/docs/getting-started/quickstart/)
 - [Flue tools](https://flueframework.com/docs/guide/tools/)
