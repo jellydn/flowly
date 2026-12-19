@@ -9,6 +9,7 @@ import {
 } from '../factory/publisher.ts';
 import { explainFactoryRun } from '../factory/events.ts';
 import { MemoryFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
+import type { CheckEvidence } from '../factory/trusted-checks.ts';
 import type { FactoryRun } from '../factory/types.ts';
 
 const DIFF = [
@@ -243,6 +244,63 @@ describe('runIndependentReviewAndPublish', () => {
     assert.equal(types.filter((type) => type === 'effect.confirmed').length, 1);
     assert.match(explainFactoryRun(replayed.events!), /Effect draft-pr: confirmed\./);
   });
+
+  test('evidence for another candidate, a timeout, or a skipped mandatory check blocks publication', async () => {
+    const cases: Array<[Partial<CheckEvidence>, RegExp]> = [
+      [{ candidateSha: 'c'.repeat(40) }, /evidence is for c{40}, not candidate a{40}/],
+      [
+        { checks: [{ command: 'npm test', exitCode: 0, timedOut: true, durationMs: 600_000 }] },
+        /timed out: npm test/,
+      ],
+      [{ mandatory: ['npm test', 'npm run check'] }, /did not run: npm run check/],
+    ];
+    for (const [evidence, reason] of cases) {
+      const { orchestrator, run } = await verifyingRun(undefined, evidence);
+      const calls: string[] = [];
+      const client = fakeClient(calls);
+      await assert.rejects(
+        runIndependentReviewAndPublish(run, {
+          orchestrator,
+          publisher: new FactoryDraftPrPublisher(client),
+          readDiff: async () => DIFF,
+          reviewer: {
+            async review() {
+              calls.push('review');
+              return { summary: 'Fine.', verdict: 'COMMENT', findings: [] };
+            },
+          },
+          judgmentsFrom: () => [],
+        }),
+        reason,
+      );
+      assert.deepEqual(calls, []);
+    }
+  });
+
+  test('a candidate that changes check definitions is not ready for human review', async () => {
+    const { orchestrator, run } = await verifyingRun(undefined, {
+      changedDefinitions: ['package.json'],
+    });
+    const result = await runIndependentReviewAndPublish(run, {
+      orchestrator,
+      publisher: new FactoryDraftPrPublisher(fakeClient([])),
+      readDiff: async () => DIFF,
+      reviewer: {
+        async review() {
+          return { summary: 'Checks pass.', verdict: 'COMMENT', findings: [] };
+        },
+      },
+      judgmentsFrom: (evidence) =>
+        evidence.acceptanceCriteria.map(({ description }) => ({
+          description,
+          satisfied: true,
+          evidence: 'npm test passes.',
+        })),
+    });
+
+    assert.equal(result.review?.readyForHumanReview, false);
+    assert.match(result.review?.unresolvedFindings.join('\n') ?? '', /package\.json.*human/);
+  });
 });
 
 /** A store whose process "dies" at a chosen moment: every later save throws. */
@@ -254,7 +312,12 @@ class CrashingStore extends MemoryFactoryRunStore {
   }
 }
 
-async function verifyingRun(store: FactoryRunStore = new MemoryFactoryRunStore()): Promise<{
+const CANDIDATE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+async function verifyingRun(
+  store: FactoryRunStore = new MemoryFactoryRunStore(),
+  evidence: Partial<CheckEvidence> = {},
+): Promise<{
   orchestrator: FactoryOrchestrator;
   run: FactoryRun;
 }> {
@@ -281,9 +344,19 @@ async function verifyingRun(store: FactoryRunStore = new MemoryFactoryRunStore()
   await orchestrator.beginImplementation(run.id);
   await orchestrator.recordImplementation(run.id, {
     workspaceId: 'factory-run-94',
-    commitSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    commitSha: CANDIDATE,
     changedFiles: ['factory/orchestrator.ts'],
     commands: [{ command: 'npm test', exitCode: 0 }],
+    evidence: {
+      policyDigest: 'sha256:policy',
+      imageDigest: 'sha256:image',
+      baseSha: 'b'.repeat(40),
+      candidateSha: CANDIDATE,
+      mandatory: ['npm test'],
+      changedDefinitions: [],
+      checks: [{ command: 'npm test', exitCode: 0, timedOut: false, durationMs: 5 }],
+      ...evidence,
+    },
   });
   const reviewing = await orchestrator.recordVerification(run.id, true);
   await orchestrator.recordAutonomyAudit(run.id, {

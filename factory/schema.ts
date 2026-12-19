@@ -59,6 +59,24 @@ const implementationResultSchema = v.object({
       exitCode: v.pipe(v.number(), v.integer()),
     }),
   ),
+  evidence: v.optional(
+    v.object({
+      policyDigest: v.string(),
+      imageDigest: v.string(),
+      baseSha: v.string(),
+      candidateSha: v.string(),
+      mandatory: v.array(v.string()),
+      changedDefinitions: v.array(v.string()),
+      checks: v.array(
+        v.object({
+          command: v.string(),
+          exitCode: v.pipe(v.number(), v.integer()),
+          timedOut: v.boolean(),
+          durationMs: v.pipe(v.number(), v.minValue(0)),
+        }),
+      ),
+    }),
+  ),
   costUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
   failedCheck: v.optional(failedCheckSchema),
 });

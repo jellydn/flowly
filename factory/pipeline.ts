@@ -19,6 +19,7 @@ import { assertFactoryAutonomyGate, factoryAutonomyGateAllowed } from './autonom
 import { stageCapabilitiesFromAudit } from './capabilities.ts';
 import { bindDraftPublisher } from './capability-guard.ts';
 import { repairOrStop } from './repair.ts';
+import { checkEvidenceBlocker, requireDefinitionReview } from './trusted-checks.ts';
 
 export type IndependentReviewPipelineDependencies = {
   orchestrator: FactoryOrchestrator;
@@ -53,6 +54,8 @@ export async function runIndependentReviewAndPublish(
     throw new Error(`Factory run ${current.id} is ${current.state}; expected reviewing.`);
   }
   assertFactoryAutonomyGate(current, 'publication');
+  const blocker = checkEvidenceBlocker(current);
+  if (blocker) throw new Error(`Factory run ${current.id} cannot publish: ${blocker}`);
 
   let reviewed = current.review ? current : await recordIndependentReview(current, dependencies);
   if (!reviewed.review?.readyForHumanReview) {
@@ -132,13 +135,14 @@ async function recordIndependentReview(
   dependencies: IndependentReviewPipelineDependencies,
 ): Promise<FactoryRun> {
   const diff = await dependencies.readDiff(reviewingRun);
-  const verdict = await reviewFactoryImplementation(
+  const review = await reviewFactoryImplementation(
     reviewingRun,
     diff,
     dependencies.reviewer,
     dependencies.judgmentsFrom,
     dependencies.repositoryInstincts,
   );
+  const verdict = requireDefinitionReview(review, reviewingRun);
   const reviewed = await dependencies.orchestrator.recordReview(reviewingRun.id, verdict);
   await dependencies.progress?.publish(
     reviewed.task,
