@@ -125,17 +125,16 @@ See [ADR 0020](./docs/adr/0020-local-project-registry.md).
 
 ## Run the GitHub factory
 
-The checked-in workflow is configured for this repository. To use Flowly in another repository:
+The checked-in workflow is configured for this repository. To use Flowly in another repository, call Flowly's reusable workflow [`.github/workflows/factory.yml`](./.github/workflows/factory.yml) ([ADR 0036](./docs/adr/0036-reusable-factory-workflow.md)):
 
-1. Copy and adapt [`.github/workflows/event-router.yml`](./.github/workflows/event-router.yml) in the target repository.
-2. Check out the target repository with full Git history.
-3. Make the Flowly source available in a separate directory and run `npm ci` there.
-4. Set `REPOSITORY_PATH` to the target checkout and `GITHUB_REPOSITORY` to `owner/repo`.
-5. Add `OPENROUTER_API_KEY`, or configure another supported provider.
-6. Install the target repository's language and build tools so its verification commands can run.
-7. Label an actionable issue `factory` (implementation runs only when autonomy policy evidence or explicit confirmation opens the gate; the default is `plan-only`).
+1. Copy [`.github/workflows/factory-caller.example`](./.github/workflows/factory-caller.example) into the target repository as `.github/workflows/flowly-factory.yml`, and pin `uses:` and `flowly-ref` to the same Flowly commit SHA.
+2. Commit an autonomy policy at `.flowly/factory-autonomy.json` in the target (copy [`factory-autonomy.example.json`](./factory-autonomy.example.json)), or set `autonomy-policy: ''` for `plan-only`.
+3. Add the `OPENROUTER_API_KEY` secret and a label named `factory`.
+4. Optional: add `.flowly/checks.json` for mandatory owner checks, and `verifier-prepare: npm-ci` when they need npm dependencies.
+5. Optional: for CI on the draft PR, install a GitHub App on the target and set `app-client-id` and the `FLOWLY_APP_PRIVATE_KEY` secret ([ADR 0029](./docs/adr/0029-github-checks-on-draft-pr-head.md)).
+6. Label an actionable issue `factory`.
 
-The workflow runs Flowly from its own directory and keeps the target checkout as the repository under test, once the target workflow is adapted with a separate Flowly checkout (or working directory) plus the target checkout. The factory creates an isolated clone for implementation, runs the planner's repository-native checks, and publishes a draft PR only after verification and independent review pass.
+The reusable job checks out the target into `target/` with full history and Flowly into `flowly/`, and runs `npm run run-factory` from `flowly/` with `REPOSITORY_PATH` and `GITHUB_REPOSITORY` set to the target. It uses one concurrency group per issue and the least permissions: `contents: write`, `pull-requests: write`, `issues: write`, `checks: read`, and `statuses: read`. The factory creates an isolated clone for implementation, runs the planner's repository-native checks, and publishes a draft PR only after verification and independent review pass. See the [new project flow](./docs/flows/new-project.md#step-5-add-the-factory-caller-workflow) for every input.
 
 Important limits:
 
