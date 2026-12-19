@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import { FACTORY_STAGES, type FactoryStage } from './capabilities.ts';
 import type { FactoryRunStore } from './store.ts';
-import type { FactoryRun } from './types.ts';
+import { factoryRunAttempt, sameFactoryEffect, type FactoryRun } from './types.ts';
 import type { FactoryWorkspaceEvent } from './workspace-lifecycle.ts';
 
 export const FACTORY_RUN_EVENT_TYPES = [
@@ -271,6 +271,10 @@ export function projectFactoryRun(events: FactoryRunEvent[]): FactoryRunProjecti
         break;
       case 'run.resumed':
         projection.status = 'running';
+        projection.currentStage = 'run';
+        // A retry starts a new attempt: the failure of the earlier one is no longer current.
+        projection.failure = undefined;
+        projection.verification = undefined;
         break;
       default:
         if (event.type.startsWith('workspace.')) {
@@ -366,7 +370,8 @@ export function eventsForRunTransition(
   const now = next.updatedAt;
   const previousAttempt = Math.max(1, ...(previous?.events ?? []).map((event) => event.attempt));
   const resumedPlanning = previous?.state === 'planning' && next.state === 'planning';
-  const attempt = resumedPlanning ? previousAttempt + 1 : previousAttempt;
+  const retried = previous?.state === 'failed' && next.state !== 'failed';
+  const attempt = resumedPlanning || retried ? previousAttempt + 1 : previousAttempt;
   const base = {
     runId: next.id,
     timestamp: now,
@@ -393,6 +398,14 @@ export function eventsForRunTransition(
       summary: 'Factory run resumed after the planning lease expired.',
     });
     events.push(started(base, 'planner', 'Planning resumed.'));
+  } else if (retried) {
+    events.push({
+      ...base,
+      stage: 'run',
+      type: 'run.resumed',
+      summary: `Factory run attempt ${factoryRunAttempt(next)} started after a failed attempt.`,
+      metadata: { ...base.metadata, runAttempt: factoryRunAttempt(next) },
+    });
   } else if (from !== to) {
     events.push(...stageEvents(base, from, to, next));
   }
@@ -410,7 +423,7 @@ export function eventsForRunTransition(
     });
   }
   for (const effect of next.effects ?? []) {
-    const before = previous?.effects?.find((item) => item.kind === effect.kind);
+    const before = previous?.effects?.find((item) => sameFactoryEffect(item, effect));
     if (before?.status === effect.status) continue;
     const target = `${effect.branch}${effect.commitSha ? ` at ${effect.commitSha}` : ''}`;
     events.push({

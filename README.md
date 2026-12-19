@@ -17,6 +17,7 @@ Flowly runs in your own environment. It is not a hosted service or a one-click G
 
 | Goal                                              | Start here                                                                    |
 | ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| See the flow for your starting point              | [Usage flows](./docs/flows/README.md)                                         |
 | Try Flowly without credentials                    | [Run the demos](#try-it-without-credentials)                                  |
 | Ask questions about a local checkout              | [Analyze a repository](#analyze-a-repository)                                 |
 | Automate issue-to-draft-PR work                   | [Run the GitHub factory](#run-the-github-factory)                             |
@@ -104,6 +105,24 @@ npx flue run agents/repo-assistant.ts \
 
 `REPOSITORY_PATH` defaults to `../oak` for the example configuration. The assistant only reads the configured checkout.
 
+### Select a registered project
+
+Install Flowly in its own checkout and register each target folder once. Git and non-Git folders both work:
+
+```bash
+npm run project -- register /absolute/path/to/app   # prints {"id":"prj_…","root":…}
+FLOWLY_PROJECT=prj_… npm start -- --input '{"message":"Explain the entry points."}'
+```
+
+- Only the operator registers projects. The registry is `$FLOWLY_HOME/projects.json` (default `~/.flowly`), outside every project. Model output and job text cannot add a project or supply a path.
+- `FLOWLY_PROJECT_CWD` limits the assistant to a subdirectory, given relative to the root. Absolute paths, `..` and symlinks out of the root are refused.
+- Flowly stops with an error when the ID is unknown, the root is missing or moved, the root is now a symlink, or the Git repository at the root changed. It does not fall back to `REPOSITORY_PATH`, and it refuses `FLOWLY_PROJECT` together with `REPOSITORY_PATH`, `FLOWLY_EVAL_RESULTS_DIR` or `FLOWLY_MEMORY_STORE`.
+- Eval reports and repository memory for the project are kept in `$FLOWLY_HOME/projects/<id>/`. Older unscoped state is not read until you assign it: `npm run project -- adopt <id> eval-results|memory <path>` copies it into one project.
+- **Registration only allows read-only inspection.** It does not allow running commands on the host, Git writes, or publication.
+- **The configured model provider receives the source text that the tools read.** Choose a provider with suitable data protection for private code.
+
+See [ADR 0020](./docs/adr/0020-local-project-registry.md).
+
 ## Run the GitHub factory
 
 The checked-in workflow is configured for this repository. To use Flowly in another repository:
@@ -148,6 +167,26 @@ Residual risks:
 
 In GitHub Actions the run state lives in a hidden comment on the source issue, and the workflow's per-issue concurrency group keeps one writer. A supervised worker with a persistent disk can set `FACTORY_RUN_DB` instead. Flowly then keeps runs in a local SQLite journal, where each save is one transaction and only one process can create each revision. The worker records each push and draft PR before the call. After a crash, a replay reads the remote result before it calls again, so it does not create a second draft PR. `npm run factory -- runs explain <id>` shows an effect without a confirmed result as `uncertain`. The issue comment becomes a mirror. See [ADR 0016](./docs/adr/0016-factory-run-effect-journal.md) and the [run journal runbook](./docs/factory-run-journal.md) for mounts, backups, and restore.
 
+### Retry a failed run
+
+When a check fails, the factory comments on the issue with the command, its exit code, and the run id. A new `factory` label alone does not start the run again. To try again, run `npm run factory -- runs retry <run-id>` against the same store as the worker, then add the `factory` label again. The next attempt keeps the plan, starts from a fresh clone of the base, and pushes to its own `…-attempt-N` branch. The run keeps the failed attempt, so `runs explain`, cost counts, and autonomy history still see it ([ADR 0021](./docs/adr/0021-factory-run-retry.md)).
+
+## Verify in a bubblewrap sandbox (opt-in)
+
+By default, the local executor runs plan checks as the orchestrator's user, with only the network removed. Set `FLOWLY_VERIFIER=sandbox` to run each check in a disposable [bubblewrap](https://github.com/containers/bubblewrap) sandbox instead ([ADR 0015](./docs/adr/0015-sandboxed-native-verification.md)):
+
+- only the candidate tree (at `/workspace`; the factory passes a copy without `.git`, [ADR 0017](./docs/adr/0017-candidate-git-metadata-boundary.md)), read-only system directories, and the Node install that runs Flowly are mounted;
+- `HOME` and `/tmp` are private and empty, and no host credentials or sockets are visible;
+- each check has its own PID namespace, no network, and process, file size, memory, output, and time limits.
+
+| Variable                      | Default | Purpose                                                                                                                                                                                                                    |
+| ----------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FLOWLY_VERIFIER`             | `host`  | `sandbox` selects the sandbox verifier. Other values fail. Not used with `FLOWLY_EXECUTOR=smolvm`.                                                                                                                         |
+| `FLOWLY_VERIFIER_PREPARE`     | unset   | `npm-ci` runs `npm ci --ignore-scripts` from `package-lock.json` before the checks. Only that step gets the network and the variables that `FLOWLY_VERIFIER_PREPARE_ENV` names, so checks such as `npm test` pass offline. |
+| `FLOWLY_VERIFIER_PREPARE_ENV` | unset   | Comma-separated names of orchestrator variables, such as registry credentials, that only the preparation step receives.                                                                                                    |
+
+It needs Linux with bubblewrap 0.8 or later, util-linux `prlimit`, and unprivileged user namespaces (`sudo apt-get install bubblewrap` on Ubuntu). If the sandbox cannot start, the run fails with the reason. It never falls back to host execution. Preparation refuses a project `.npmrc` and lockfile entries outside the public npm registry. Block cloud metadata with a host firewall, because the preparation step shares the host network.
+
 ## Run the factory in smolvm VMs (experimental)
 
 > **Experimental and opt-in.** The default executor is `local`. Flowly uses smolvm only when you set `FLOWLY_EXECUTOR=smolvm`. If smolvm is not available, the run stops. It never falls back to `local`.
@@ -188,7 +227,7 @@ REPOSITORY_PATH=/path/to/target-checkout \
 npm run run-factory
 ```
 
-The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory runs. A `security-failure` demotes until you change the policy `version` to reset it ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
+The autonomy policy must allow `implement-and-verify`. Without a policy, the run stops at `plan-only`, before any VM starts. See [`factory-autonomy.example.json`](./factory-autonomy.example.json) for the format. A configured demotion applies only while its event appears in the repository's last 10 factory run attempts. A `security-failure` demotes until you change the policy `version` to reset it ([ADR 0019](./docs/adr/0019-factory-demotion-window.md)).
 
 ### Configuration
 
@@ -303,6 +342,8 @@ The most common settings are:
 | Variable                         | Default                       | Purpose                                        |
 | -------------------------------- | ----------------------------- | ---------------------------------------------- |
 | `REPOSITORY_PATH`                | `../oak`                      | Checkout the assistant may inspect             |
+| `FLOWLY_PROJECT`                 | unset                         | Registered project ID; replaces the path above |
+| `FLOWLY_HOME`                    | `~/.flowly`                   | Project registry and project-scoped state      |
 | `REPO_ASSISTANT_MODEL`           | `openrouter/qwen/qwen3-coder` | Flue model specifier                           |
 | `REPO_ASSISTANT_MAX_STEPS`       | `8`                           | Shared inspection-call limit, from 1 to 20     |
 | `REPO_ASSISTANT_DEBUG`           | `false`                       | Log safe tool-call summaries                   |
@@ -358,6 +399,7 @@ See [eval/README.md](./eval/README.md) for the `FACTORY-001` through `FACTORY-00
 | `npm run demo:end-to-end`      | Run indexing, retrieval, citation, and evaluation demo            |
 | `npm run factory -- runs list` | Inspect persisted factory runs                                    |
 | `npm run memory -- list`       | Inspect repository instincts                                      |
+| `npm run project -- list`      | List registered local projects                                    |
 | `prek run --all-files`         | Run the local oxlint and oxfmt hooks                              |
 
 ## Project structure
@@ -396,6 +438,7 @@ Linting and formatting are managed separately by `prek` and use `oxlint`/`oxfmt`
 
 ## More documentation
 
+- [Usage flows by starting point](./docs/flows/README.md)
 - [Runnable examples](./demo/README.md)
 - [Evaluation and safety guide](./eval/README.md)
 - [Architecture decisions](./docs/adr/README.md)

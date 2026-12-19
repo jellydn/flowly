@@ -30,6 +30,10 @@
  *                            makes no GitHub writes and stops before push)
  *   FLOWLY_VM_IMAGE / FLOWLY_VM_BASE_PACK – smolvm guest source (exactly one)
  *   FLOWLY_VM_PREFIX, FLOWLY_VM_CPUS, FLOWLY_VM_MEMORY_MB, FLOWLY_RUN_TIMEOUT, FLOWLY_MAX_ATTEMPTS
+ *   FLOWLY_VERIFIER        – host (default) or sandbox (local executor only; Linux bubblewrap
+ *                            sandbox per check, ADR 0015)
+ *   FLOWLY_VERIFIER_PREPARE – npm-ci: install the lockfile before sandbox checks; only that step
+ *                            gets the network and the variables FLOWLY_VERIFIER_PREPARE_ENV names
  */
 
 import { readFile } from 'node:fs/promises';
@@ -59,6 +63,7 @@ import { createGitHubFactoryRunStore, withGitHubRunMirror } from '../factory/run
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
 import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
 import { FactoryVerificationRunner } from '../factory/verification.ts';
+import { createSandboxFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
 import { GitHubClient } from '../github/client.ts';
 import { createRepositoryReader } from '../tools/repository.ts';
 import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
@@ -91,6 +96,12 @@ for (const name of REQUIRED_ENV) {
 async function main(): Promise<void> {
   const executor = parseFactoryExecutor(process.env);
   const smolvmConfig = executor === 'smolvm' ? parseSmolvmConfig(process.env) : undefined;
+  const verifierBackend = parseFactoryVerifier(process.env);
+  if (smolvmConfig && verifierBackend !== 'host') {
+    fail(
+      'FLOWLY_VERIFIER applies to the local executor; smolvm already verifies in an offline VM.',
+    );
+  }
   if (process.env.FACTORY_RUN_STORE && process.env.FACTORY_RUN_DB) {
     fail('Set FACTORY_RUN_STORE or FACTORY_RUN_DB, not both.');
   }
@@ -164,7 +175,11 @@ async function main(): Promise<void> {
         progress: createIssueCommentProgress(client),
         git,
         implementer: createAgentFactoryImplementer(model),
-        verifier: verifyInCandidateCopy(new FactoryVerificationRunner()),
+        verifier: verifyInCandidateCopy(
+          verifierBackend === 'sandbox'
+            ? createSandboxFactoryVerifier(process.env)
+            : new FactoryVerificationRunner(),
+        ),
         learning: createRepositoryLearningFromEnv(process.env, client, repositoryPath),
         publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client)),
       };
@@ -189,12 +204,19 @@ async function main(): Promise<void> {
     autonomyPolicy,
     capabilityPolicy,
     manualConfirmation,
+    runUrl: actionsRunUrl(),
   });
 
   console.error(`[flowly-factory] run ${run.id} ended in state ${run.state}`);
   if (run.state === 'failed' || run.state === 'needs-input') {
     process.exitCode = 1;
   }
+}
+
+function actionsRunUrl(): string | undefined {
+  const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+  if (!GITHUB_SERVER_URL || !GITHUB_RUN_ID) return undefined;
+  return `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 }
 
 function parseManualConfirmation(value: string | undefined): FactoryManualConfirmation | undefined {

@@ -123,6 +123,19 @@ const capabilityAuditSchema = v.object({
   }),
 });
 
+const implementationLeaseSchema = v.object({
+  holder: v.pipe(v.string(), v.minLength(1)),
+  attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  startedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+
+const executionSchema = v.object({
+  executor: v.picklist(['local', 'smolvm'] as const),
+  attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  baseSha: v.pipe(v.string(), v.regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)),
+  vmName: v.optional(v.pipe(v.string(), v.minLength(1))),
+});
+
 const autonomyAuditSchema = v.object({
   policyVersion: v.pipe(v.string(), v.minLength(1)),
   evidence: autonomyEvidenceSchema,
@@ -157,21 +170,8 @@ export const factoryRunSchema = v.object({
   failure: v.optional(v.string()),
   updatedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
   planningStartedAt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
-  implementationLease: v.optional(
-    v.object({
-      holder: v.pipe(v.string(), v.minLength(1)),
-      attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
-      startedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
-    }),
-  ),
-  execution: v.optional(
-    v.object({
-      executor: v.picklist(['local', 'smolvm'] as const),
-      attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
-      baseSha: v.pipe(v.string(), v.regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)),
-      vmName: v.optional(v.pipe(v.string(), v.minLength(1))),
-    }),
-  ),
+  implementationLease: v.optional(implementationLeaseSchema),
+  execution: v.optional(executionSchema),
   effects: v.optional(
     v.array(
       v.object({
@@ -180,7 +180,23 @@ export const factoryRunSchema = v.object({
         commitSha: v.optional(v.pipe(v.string(), v.minLength(1))),
         prNumber: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
         attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        runAttempt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
         status: v.picklist(['uncertain', 'confirmed'] as const),
+      }),
+    ),
+  ),
+  previousAttempts: v.optional(
+    v.array(
+      v.object({
+        attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        retriedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        failure: v.optional(v.string()),
+        branch: v.optional(v.pipe(v.string(), v.minLength(1))),
+        implementation: v.optional(implementationResultSchema),
+        autonomy: v.optional(autonomyAuditSchema),
+        autonomyEvents: v.optional(v.array(v.picklist(FACTORY_AUTONOMY_EVENTS))),
+        implementationLease: v.optional(implementationLeaseSchema),
+        execution: v.optional(executionSchema),
       }),
     ),
   ),

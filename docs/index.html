@@ -1505,7 +1505,7 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
               class="doc-card reveal"
               style="--d: 0.33s"
             >
-              <div class="doc-card-type">ADR 0011 · Proposed</div>
+              <div class="doc-card-type">ADR 0011</div>
               <h3>Projects and runners</h3>
               <p>Local projects, VPS jobs, and connected runners with risk-based isolation.</p>
             </a>
@@ -1532,6 +1532,26 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
               </p>
             </a>
             <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0014-flowly-builds-flowly-milestone.md"
+              class="doc-card reveal"
+              style="--d: 0.36s"
+            >
+              <div class="doc-card-type">ADR 0014 · Proposed</div>
+              <h3>Flowly builds Flowly</h3>
+              <p>Issue to reviewed, repaired draft PR, measured by success, cost, and defects.</p>
+            </a>
+            <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0015-sandboxed-native-verification.md"
+              class="doc-card reveal"
+              style="--d: 0.355s"
+            >
+              <div class="doc-card-type">ADR 0015</div>
+              <h3>Sandboxed verification</h3>
+              <p>
+                Opt-in bubblewrap checks see only the candidate tree, with no host files or network.
+              </p>
+            </a>
+            <a
               href="https://github.com/jellydn/flowly/blob/main/docs/adr/0016-factory-run-effect-journal.md"
               class="doc-card reveal"
               style="--d: 0.36s"
@@ -1552,9 +1572,20 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
               <p>Candidate code never gets the clone's .git; only the final push gets a token.</p>
             </a>
             <a
-              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0019-factory-demotion-window.md"
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0018-usage-flows-and-issue-intake.md"
               class="doc-card reveal"
               style="--d: 0.38s"
+            >
+              <div class="doc-card-type">ADR 0018</div>
+              <h3>Usage flows</h3>
+              <p>
+                Every starting point, Sentry included, reaches the factory through a labeled issue.
+              </p>
+            </a>
+            <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0019-factory-demotion-window.md"
+              class="doc-card reveal"
+              style="--d: 0.39s"
             >
               <div class="doc-card-type">ADR 0019</div>
               <h3>Demotion window</h3>
@@ -1564,9 +1595,31 @@ meta-tools (<span class="pre-accent">create_plan · replan · reflect_plan</span
               </p>
             </a>
             <a
-              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0022-runs-explain-autonomy-audit.md"
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0020-local-project-registry.md"
+              class="doc-card reveal"
+              style="--d: 0.38s"
+            >
+              <div class="doc-card-type">ADR 0020</div>
+              <h3>Local project registry</h3>
+              <p>
+                Opaque project IDs select a local root; state is kept separate for each project.
+              </p>
+            </a>
+            <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0021-factory-run-retry.md"
               class="doc-card reveal"
               style="--d: 0.39s"
+            >
+              <div class="doc-card-type">ADR 0021</div>
+              <h3>Run retry</h3>
+              <p>
+                A failed run gets a new attempt on its own branch; the failed one stays counted.
+              </p>
+            </a>
+            <a
+              href="https://github.com/jellydn/flowly/blob/main/docs/adr/0022-runs-explain-autonomy-audit.md"
+              class="doc-card reveal"
+              style="--d: 0.4s"
             >
               <div class="doc-card-type">ADR 0022</div>
               <h3>Explain demotions</h3>
