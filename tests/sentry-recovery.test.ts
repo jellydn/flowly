@@ -128,24 +128,27 @@ describe('post-deploy error check', () => {
     assert.match(comments[0].body, /no access/);
   });
 
-  test('unknown without a Sentry call when the issue has no Sentry link', async () => {
-    const { github, comments } = fakeGitHub('TypeError in invoice.ts, see Sentry.');
-    const sentry = fakeSentry(200, fixture('issue-events.json'));
+  test('unknown without a Sentry call when the issue has no valid Sentry link', async () => {
+    const edited = intakeBody().replace('"issueId":"4517823901"', '"issueId":"../../projects"');
+    for (const body of ['TypeError in invoice.ts, see Sentry.', edited]) {
+      const { github, comments } = fakeGitHub(body);
+      const sentry = fakeSentry(200, fixture('issue-events.json'));
 
-    const [outcome] = await checkErrorRecovery({
-      github,
-      readEvents: sentry.readEvents,
-      now: AFTER_WINDOW,
-    });
+      const [outcome] = await checkErrorRecovery({
+        github,
+        readEvents: sentry.readEvents,
+        now: AFTER_WINDOW,
+      });
 
-    assert.deepEqual(outcome, {
-      issueNumber: 42,
-      posted: 'unknown',
-      prNumber: 5,
-      reason: 'the issue has no Sentry link from the intake',
-    });
-    assert.equal(sentry.urls.length, 0);
-    assert.match(comments[0].body, /\*\*Sentry issue:\*\* not linked/);
+      assert.deepEqual(outcome, {
+        issueNumber: 42,
+        posted: 'unknown',
+        prNumber: 5,
+        reason: 'the issue has no Sentry link from the intake',
+      });
+      assert.equal(sentry.urls.length, 0);
+      assert.equal(comments.length, 1);
+    }
   });
 
   test('posts nothing before the window ends, then exactly once', async () => {

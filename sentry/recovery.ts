@@ -116,13 +116,17 @@ export async function checkErrorRecovery(
   for (const issue of issues) {
     // Factory branches are `factory/<issue>-…` (factory/types.ts); the newest merge wins.
     const merged = pulls
-      .filter((pr) => pr.merged_at && pr.head.ref.startsWith(`factory/${issue.number}-`))
-      .sort((left, right) => Date.parse(right.merged_at!) - Date.parse(left.merged_at!))[0];
+      .flatMap((pr) =>
+        pr.merged_at && pr.head.ref.startsWith(`factory/${issue.number}-`)
+          ? [{ number: pr.number, mergedAt: Date.parse(pr.merged_at) }]
+          : [],
+      )
+      .sort((left, right) => right.mergedAt - left.mergedAt)[0];
     if (!merged) {
       outcomes.push({ issueNumber: issue.number, skipped: 'no merged factory PR' });
       continue;
     }
-    const start = new Date(Date.parse(merged.merged_at!) + timing.deployDelayMinutes * 60_000);
+    const start = new Date(merged.mergedAt + timing.deployDelayMinutes * 60_000);
     const end = new Date(start.getTime() + timing.windowHours * 3_600_000);
     if (end > now) {
       outcomes.push({ issueNumber: issue.number, skipped: 'window has not ended' });
@@ -159,7 +163,10 @@ async function classify(
   now: Date,
   readEvents: SentryEventReader,
 ): Promise<{ result: RecoveryResult; reason: string }> {
-  if (!report) return { result: 'unknown', reason: 'the issue has no Sentry link from the intake' };
+  // Anyone who can edit the issue can edit the stored id, and it goes into the request path.
+  if (!report || !/^\d{1,20}$/.test(report.issueId)) {
+    return { result: 'unknown', reason: 'the issue has no Sentry link from the intake' };
+  }
   if (now.getTime() - end.getTime() > RETENTION_MS) {
     return { result: 'unknown', reason: 'the window is older than Sentry keeps events' };
   }
