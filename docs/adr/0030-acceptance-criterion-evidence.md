@@ -60,7 +60,9 @@ new candidate, so evidence from an earlier round must not count.
 
 3. **A person decides with an audited record.**
    `npm run factory -- runs decide <run-id> <n> passed|failed --note <text>`
-   calls `FactoryOrchestrator.decideCriterion`. The decision records the
+   calls `FactoryOrchestrator.decideCriterion`. It accepts only a `completed`
+   run, so it never writes while the factory job still writes the run
+   (ADR 0013). The decision records the
    criterion, the candidate SHA, the operator (`GITHUB_ACTOR` or the local
    user), the note, and the time, and the event log gets one
    `operator.intervened` event with `kind: criterion-review`. A person can

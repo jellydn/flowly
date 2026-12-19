@@ -608,7 +608,7 @@ export class FactoryOrchestrator {
 
   /**
    * Record an audited operator decision on one acceptance criterion
-   * (ADR 0030). It binds to the current candidate, so a later candidate makes
+   * (ADR 0030) on a completed run. It binds to the current candidate, so a later candidate makes
    * it stale. A person may fail any criterion or pass one that trusted
    * evidence leaves unverified, but cannot pass over a failed check.
    */
@@ -616,7 +616,8 @@ export class FactoryOrchestrator {
     id: string,
     input: { number: number; decision: 'passed' | 'failed'; by: string; note: string },
   ): Promise<FactoryRun> {
-    const run = await this.requireState(id, ['reviewing', 'pr-created', 'completed'], []);
+    // Only a completed run: the factory job no longer writes it, so this second writer cannot race it.
+    const run = await this.requireState(id, ['completed'], []);
     const candidateSha = run.implementation?.commitSha;
     if (!candidateSha) throw new Error(`Factory run ${id} has no candidate to decide on.`);
     const criterion = criterionEvidence(run).find((item) => item.number === input.number);

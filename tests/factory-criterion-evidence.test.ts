@@ -128,6 +128,15 @@ describe('acceptance-criterion evidence', () => {
     const store = new MemoryFactoryRunStore();
     const orchestrator = new FactoryOrchestrator(store, { now: () => 1_000 });
     const run = await reviewingRun(orchestrator);
+    const decision = { number: 3, decision: 'passed' as const, by: 'owner', note: 'Read it.' };
+    // While the factory job can still write the run, a decision would race it.
+    await assert.rejects(
+      orchestrator.decideCriterion(run.id, decision),
+      /is reviewing; expected completed/,
+    );
+    const before = renderFactoryPrBody(await reviewed(orchestrator, run.id));
+    await orchestrator.recordDraftPr(run.id, 255);
+    await orchestrator.complete(run.id);
 
     await assert.rejects(
       orchestrator.decideCriterion(run.id, {
@@ -138,7 +147,6 @@ describe('acceptance-criterion evidence', () => {
       }),
       /failed trusted evidence; a manual decision cannot pass it/,
     );
-    const before = renderFactoryPrBody(await reviewed(orchestrator, run.id));
     assert.match(before, /1 passed, 1 failed, 1 unverified\. Verified completion: no\./);
     assert.match(before, /- \*\*unverified\*\* The docs explain the change\./);
     assert.match(before, /Reviewer: satisfied\. Docs updated\./);
