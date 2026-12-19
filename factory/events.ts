@@ -655,7 +655,7 @@ function canonicalEvent(event: FactoryRunEvent): unknown {
   };
 }
 
-function compareEvents(left: FactoryRunEvent, right: FactoryRunEvent): number {
+export function compareEvents(left: FactoryRunEvent, right: FactoryRunEvent): number {
   if (left.runId === right.runId) return left.sequence - right.sequence;
   return left.runId.localeCompare(right.runId) || left.timestamp - right.timestamp;
 }

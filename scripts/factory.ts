@@ -1,15 +1,10 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import process from 'node:process';
-import {
-  explainFactoryRun,
-  projectFactoryRun,
-  StoredFactoryEventLog,
-  type FactoryRunEvent,
-} from '../factory/events.ts';
+import { compareEvents, explainFactoryRun, projectFactoryRun } from '../factory/events.ts';
 import { parseFactoryRunComment } from '../factory/run-state-store.ts';
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
-import { FileFactoryRunStore } from '../factory/store.ts';
+import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
 import type { FactoryRun } from '../factory/types.ts';
 import { GitHubClient } from '../github/client.ts';
 
@@ -24,7 +19,7 @@ async function main(): Promise<void> {
     );
   }
   if (subcommand === 'list') {
-    const events = await loadEvents();
+    const events = eventsOf(await loadRuns());
     const runIds = [...new Set(events.map((event) => event.runId))];
     const projections = [];
     for (const id of runIds) {
@@ -50,7 +45,8 @@ async function main(): Promise<void> {
   if (!runId) {
     throw new Error('A run id is required for show, timeline, and explain.');
   }
-  const events = await loadEvents(runId);
+  const runs = await loadRuns(runId);
+  const events = eventsOf(runs);
   if (events.length === 0) throw new Error(`Factory run ${runId} has no recorded events.`);
   if (subcommand === 'show') {
     console.log(JSON.stringify(projectFactoryRun(events), null, 2));
@@ -76,6 +72,11 @@ async function main(): Promise<void> {
   }
   if (subcommand === 'explain') {
     console.log(explainFactoryRun(events));
+    // The stored audit, not the event log, holds why each demotion applies or expired (ADR 0022).
+    const explanation = runs[0]?.autonomy?.explanation ?? [];
+    if (explanation.length === 0) console.log('Autonomy explanation: not recorded.');
+    else
+      console.log(['Autonomy explanation:', ...explanation.map((line) => `- ${line}`)].join('\n'));
     return;
   }
   throw new Error(
@@ -83,20 +84,17 @@ async function main(): Promise<void> {
   );
 }
 
-async function loadEvents(id?: string): Promise<FactoryRunEvent[]> {
+async function loadRuns(id?: string): Promise<FactoryRun[]> {
   if (process.env.FACTORY_RUN_DB) {
-    const journal = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
+    const store = new SqliteFactoryRunStore(path.resolve(process.env.FACTORY_RUN_DB));
     try {
-      return await new StoredFactoryEventLog(journal, repository!).list(id);
+      return await readRuns(store, id);
     } finally {
-      journal.close();
+      store.close();
     }
   }
   if (process.env.FACTORY_RUN_STORE) {
-    return new StoredFactoryEventLog(
-      new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)),
-      repository!,
-    ).list(id);
+    return readRuns(new FileFactoryRunStore(path.resolve(process.env.FACTORY_RUN_STORE)), id);
   }
   const expectedBotLogin = process.env.REVIEW_BOT_LOGIN ?? 'github-actions[bot]';
   const runs = new Map<string, FactoryRun>();
@@ -106,7 +104,17 @@ async function loadEvents(id?: string): Promise<FactoryRunEvent[]> {
     if (!run || run.task.repository !== repository || (id && run.id !== id)) continue;
     runs.set(run.id, run);
   }
-  return [...runs.values()].flatMap((run) => run.events ?? []);
+  return [...runs.values()];
+}
+
+async function readRuns(store: FactoryRunStore, id?: string): Promise<FactoryRun[]> {
+  if (!id) return store.listByRepository(repository!);
+  const run = await store.load(id);
+  return run ? [run] : [];
+}
+
+function eventsOf(runs: FactoryRun[]) {
+  return runs.flatMap((run) => run.events ?? []).sort(compareEvents);
 }
 
 main().catch((error: unknown) => {
