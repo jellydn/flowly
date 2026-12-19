@@ -68,9 +68,16 @@ describe('FactoryGitAdapter', () => {
       sourceRepository: fixture.source,
       workspaceRoot: fixture.workspaces,
     });
-    const workspace = await adapter.createWorkspace('run-228', 'factory/228-base', 'origin/develop');
+    const workspace = await adapter.createWorkspace(
+      'run-228',
+      'factory/228-base',
+      'origin/develop',
+    );
 
-    assert.equal(await readFile(path.join(workspace.path, 'develop.txt'), 'utf8'), 'only on develop\n');
+    assert.equal(
+      await readFile(path.join(workspace.path, 'develop.txt'), 'utf8'),
+      'only on develop\n',
+    );
     await writeFile(path.join(workspace.path, 'candidate.txt'), 'factory output\n');
     const commit = await adapter.commit(workspace, 'feat: implement issue 228');
     assert.deepEqual(commit.changedFiles, ['candidate.txt']);

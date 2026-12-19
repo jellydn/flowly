@@ -41,7 +41,10 @@ const BASE_SHA = 'b'.repeat(40);
 describe('resolveFactoryBaseBranch', () => {
   test('prefers FACTORY_BASE_BRANCH, then the payload default branch, then main', () => {
     const payload = { ...labeledPayload(), repository: { default_branch: 'develop' } };
-    assert.equal(resolveFactoryBaseBranch({ FACTORY_BASE_BRANCH: 'release/2.x' }, payload), 'release/2.x');
+    assert.equal(
+      resolveFactoryBaseBranch({ FACTORY_BASE_BRANCH: 'release/2.x' }, payload),
+      'release/2.x',
+    );
     assert.equal(resolveFactoryBaseBranch({ FACTORY_BASE_BRANCH: '' }, payload), 'develop');
     assert.equal(resolveFactoryBaseBranch({}, labeledPayload()), 'main');
   });
@@ -81,11 +84,10 @@ describe('dispatchFactoryLabeledIssue', () => {
       pipelineDependencies(seen, resolveFactoryBaseBranch({}, payload)),
     );
     assert.equal(result.state, 'completed');
-    assert.deepEqual([...new Set(seen)], [
-      'clone:origin/develop',
-      'diff:origin/develop',
-      'pr:develop',
-    ]);
+    assert.deepEqual(
+      [...new Set(seen)],
+      ['clone:origin/develop', 'diff:origin/develop', 'pr:develop'],
+    );
     assert.equal(result.implementation?.baseRef, 'origin/develop');
     assert.equal(result.implementation?.baseSha, BASE_SHA);
   });
@@ -107,7 +109,10 @@ function labeledPayload() {
 }
 
 /** `seen` collects the base of each clone, diff, and draft PR. */
-function pipelineDependencies(seen: string[] = [], baseBranch?: string): FactoryPipelineDependencies {
+function pipelineDependencies(
+  seen: string[] = [],
+  baseBranch?: string,
+): FactoryPipelineDependencies {
   const existing: Array<{
     number: number;
     htmlUrl: string;
@@ -194,26 +199,29 @@ function pipelineDependencies(seen: string[] = [], baseBranch?: string): Factory
         };
       },
     },
-    publisher: new FactoryDraftPrPublisher({
-      owner: 'jellydn',
-      repo: 'flowly',
-      async findPullRequestsByHead(head) {
-        return existing.filter((pullRequest) => pullRequest.head === head);
+    publisher: new FactoryDraftPrPublisher(
+      {
+        owner: 'jellydn',
+        repo: 'flowly',
+        async findPullRequestsByHead(head) {
+          return existing.filter((pullRequest) => pullRequest.head === head);
+        },
+        async createDraftPullRequest(input) {
+          seen.push(`pr:${input.base}`);
+          const record = {
+            number: 110,
+            htmlUrl: 'https://github.com/jellydn/flowly/pull/110',
+            draft: true,
+            state: 'open' as const,
+            head: input.head,
+            base: input.base,
+          };
+          existing.push(record);
+          return record;
+        },
       },
-      async createDraftPullRequest(input) {
-        seen.push(`pr:${input.base}`);
-        const record = {
-          number: 110,
-          htmlUrl: 'https://github.com/jellydn/flowly/pull/110',
-          draft: true,
-          state: 'open' as const,
-          head: input.head,
-          base: input.base,
-        };
-        existing.push(record);
-        return record;
-      },
-    }, { baseBranch }),
+      { baseBranch },
+    ),
     baseRef: baseBranch && `origin/${baseBranch}`,
     // Production diffs against the base recorded on the run (scripts/run-factory.ts).
     readDiff: async (run) => {

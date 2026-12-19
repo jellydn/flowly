@@ -94,7 +94,11 @@ describe('FactoryWorkspaceManager', () => {
 
   test('records a non-main base and refuses to rehydrate after that base moves', async () => {
     const { manager, git } = await createManager();
-    const workspace = await manager.createWorkspace('run-228', 'factory/228-base', 'origin/develop');
+    const workspace = await manager.createWorkspace(
+      'run-228',
+      'factory/228-base',
+      'origin/develop',
+    );
     assert.equal(workspace.baseRef, 'origin/develop');
     assert.equal(workspace.baseSha, SHA);
     await manager.suspend(workspace.id);
