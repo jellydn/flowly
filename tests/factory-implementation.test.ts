@@ -15,6 +15,7 @@ import { FactoryWorkspaceFencedError } from '../factory/workspace-lifecycle.ts';
 import { MemoryFactoryRunStore } from '../factory/store.ts';
 import type { FactoryRun } from '../factory/types.ts';
 import type { FactoryVerifier } from '../factory/implementation.ts';
+import type { PinnedCheckPolicy } from '../factory/trusted-checks.ts';
 
 const task = {
   issueNumber: 94,
@@ -28,6 +29,12 @@ const classification = {
   priority: 'high' as const,
   complexity: 'large' as const,
   missingInformation: [],
+};
+const policy: PinnedCheckPolicy = {
+  baseSha: 'b'.repeat(40),
+  digest: 'sha256:policy',
+  mandatory: ['npm test'],
+  definitions: ['package.json'],
 };
 const plan = {
   summary: 'Implement safely',
@@ -493,6 +500,7 @@ describe('runControlledImplementation', () => {
       orchestrator,
       git,
       verifier,
+      checkPolicy: async () => policy,
       implementer: {
         async implement({ workspace }) {
           calls.push(`implement:${workspace.path}`);
@@ -509,6 +517,19 @@ describe('runControlledImplementation', () => {
         { command: 'npm test', exitCode: 0 },
         { command: 'npm run typecheck', exitCode: 0 },
       ],
+      evidence: {
+        policyDigest: 'sha256:policy',
+        // sha256 of "unspecified": this verifier does not describe its environment.
+        imageDigest: 'sha256:f416648f8086113fd1eeb0441e81931dcc5fb1e0525c38beba86b12f86f94dc6',
+        baseSha: 'b'.repeat(40),
+        candidateSha: 'abc123',
+        mandatory: ['npm test'],
+        changedDefinitions: [],
+        checks: [
+          { command: 'npm test', exitCode: 0, timedOut: false, durationMs: 1 },
+          { command: 'npm run typecheck', exitCode: 0, timedOut: false, durationMs: 1 },
+        ],
+      },
     });
     assert.deepEqual(calls, [
       `workspace:${run.id}:factory/94-controlled-implementation`,
@@ -626,6 +647,58 @@ describe('runControlledImplementation', () => {
     );
   });
 
+  test('rejects a plan that drops or weakens a mandatory check before any check runs', async () => {
+    for (const verificationCommands of [['npm run typecheck'], ['npm test || true']]) {
+      const { orchestrator, run } = await plannedRun(undefined, { ...plan, verificationCommands });
+      const calls: string[] = [];
+
+      const result = await runControlledImplementation(run, {
+        orchestrator,
+        git: fakeGit(calls),
+        checkPolicy: async () => policy,
+        implementer: { async implement() {} },
+        verifier: {
+          async run(commands) {
+            calls.push('verify');
+            return commands.map((command) => commandResult(command, 0));
+          },
+        },
+      });
+
+      assert.equal(result.state, 'failed');
+      assert.match(result.failure ?? '', /drops mandatory checks .* b{40}: npm test$/);
+      assert.equal(calls.includes('verify'), false);
+      assert.equal(
+        calls.some((call) => call.startsWith('push:')),
+        false,
+      );
+    }
+  });
+
+  test('a timed-out check fails verification even when it reports exit code 0', async () => {
+    const { orchestrator, run } = await plannedRun();
+    const calls: string[] = [];
+
+    const result = await runControlledImplementation(run, {
+      orchestrator,
+      git: fakeGit(calls),
+      checkPolicy: async () => policy,
+      implementer: { async implement() {} },
+      verifier: {
+        async run(commands) {
+          return commands.map((command) => ({ ...commandResult(command, 0), timedOut: true }));
+        },
+      },
+    });
+
+    assert.equal(result.state, 'failed');
+    assert.equal(result.failure, 'Verification command timed out: npm test');
+    assert.equal(
+      calls.some((call) => call.startsWith('push:')),
+      false,
+    );
+  });
+
   test('marks an allocated workspace failed when implementation throws', async () => {
     const { orchestrator, run } = await plannedRun();
     const calls: string[] = [];
@@ -658,11 +731,12 @@ describe('runControlledImplementation', () => {
 
 async function plannedRun(
   store = new MemoryFactoryRunStore(),
+  implementationPlan = plan,
 ): Promise<{ orchestrator: FactoryOrchestrator; run: FactoryRun }> {
   const orchestrator = new FactoryOrchestrator(store);
   const { run } = await orchestrator.start(task);
   await orchestrator.classify(run.id, classification);
-  await orchestrator.plan(run.id, plan);
+  await orchestrator.plan(run.id, implementationPlan);
   await orchestrator.recordAutonomyAudit(run.id, autonomyAudit('implement-and-verify'));
   const planned = await orchestrator.recordAutonomyGate(run.id, 'implementation', {
     allowed: true,

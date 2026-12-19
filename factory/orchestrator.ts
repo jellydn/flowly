@@ -353,10 +353,7 @@ export class FactoryOrchestrator {
       // The same commit may be verified again after a restart, with new results.
       if (
         run.implementation &&
-        isDeepStrictEqual(
-          { ...run.implementation, commands: implementation.commands },
-          implementation,
-        )
+        isDeepStrictEqual(withoutResults(run.implementation), withoutResults(implementation))
       ) {
         return this.save({ ...run, implementation });
       }
@@ -561,4 +558,13 @@ export function planningLeaseExpired(run: FactoryRun, now = Date.now()): boolean
 
 function isVersionConflict(error: unknown): boolean {
   return error instanceof Error && error.message.includes('changed concurrently');
+}
+
+/** The implementation identity, without the verification results that a restart may replace. */
+function withoutResults({
+  commands: _commands,
+  evidence: _evidence,
+  ...identity
+}: ImplementationResult): Omit<ImplementationResult, 'commands' | 'evidence'> {
+  return identity;
 }

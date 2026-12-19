@@ -25,6 +25,7 @@ format. Each record captures the context, the decision, and the consequences.
 | [0016](./0016-factory-run-effect-journal.md)      | Transactional run and effect journal for one worker          | Accepted |
 | [0017](./0017-candidate-git-metadata-boundary.md) | Candidate Git metadata boundary                              | Accepted |
 | [0019](./0019-factory-demotion-window.md)         | Factory autonomy demotions expire after 10 runs              | Accepted |
+| [0023](./0023-trusted-candidate-checks.md)        | Trusted checks for the exact candidate                       | Accepted |
 
 ## Codebase map
 
@@ -47,7 +48,7 @@ documentation systems stay consistent.
 ## Creating a new ADR
 
 ```bash
-cp docs/adr/template.md docs/adr/0020-your-title.md
+cp docs/adr/template.md docs/adr/0024-your-title.md
 # fill in Context / Decision / Consequences, then add it to the index
 # and cross-link it from .planning/codebase/ARCHITECTURE.md
 ```

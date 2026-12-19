@@ -26,6 +26,7 @@ export class FactoryVerificationRunner {
   private readonly timeoutMs: number;
   private readonly maxOutputBytes: number;
   private readonly env: NodeJS.ProcessEnv;
+  readonly environment: string;
 
   constructor(options: FactoryVerificationOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -37,6 +38,13 @@ export class FactoryVerificationRunner {
       throw new Error('Factory verification output limit must be a positive integer.');
     }
     this.env = options.env ?? safeEnvironment();
+    this.environment = JSON.stringify({
+      backend: 'host',
+      node: process.version,
+      platform: `${process.platform}-${process.arch}`,
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: this.maxOutputBytes,
+    });
   }
 
   async run(
