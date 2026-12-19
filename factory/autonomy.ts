@@ -58,8 +58,9 @@ export function parseFactoryAutonomyPolicy(value: unknown): FactoryAutonomyPolic
 
 export function evaluateFactoryAutonomy(
   policyValue: FactoryAutonomyPolicy | undefined,
-  runs: FactoryRun[],
+  history: FactoryRun[],
 ): FactoryAutonomyAudit {
+  const runs = history.flatMap(factoryRunAttemptHistory);
   const policy = policyValue && parseFactoryAutonomyPolicy(policyValue);
   const policyVersion = policy?.version ?? 'implicit-plan-only-v1';
   const demotions = classifyDemotionEvents(runs, policyVersion);
@@ -163,6 +164,38 @@ export function applyFactoryAutonomyEvent(
     ],
     gateDecisions: audit.gateDecisions,
   };
+}
+
+/**
+ * One history entry per run attempt (ADR 0021): each earlier attempt of a
+ * retried run counts as its own outcome, with its own autonomy events and
+ * start time, so a retry erases no evidence and no demotion.
+ */
+export function factoryRunAttemptHistory(run: FactoryRun): FactoryRun[] {
+  const attempts = run.previousAttempts ?? [];
+  if (attempts.length === 0) return [run];
+  // The demotion window orders entries by their first event, else `updatedAt`.
+  const startedAt = (index: number) =>
+    index === 0 ? runCreatedAt(run) : attempts[index - 1]!.retriedAt;
+  const earlier = attempts.map((attempt, index): FactoryRun => ({
+    id: `${run.id}#attempt-${attempt.attempt}`,
+    task: run.task,
+    state: 'failed',
+    version: run.version,
+    updatedAt: startedAt(index),
+    failure: attempt.failure,
+    branch: attempt.branch,
+    implementation: attempt.implementation,
+    autonomy: attempt.autonomy,
+    autonomyEvents: attempt.autonomyEvents,
+  }));
+  const current: FactoryRun = {
+    ...run,
+    previousAttempts: undefined,
+    events: undefined,
+    updatedAt: startedAt(attempts.length),
+  };
+  return [...earlier, current];
 }
 
 export function summarizeFactoryOutcomes(

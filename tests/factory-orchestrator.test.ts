@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
   FactoryAttemptLimitError,
+  FactoryEffectConflictError,
   FactoryLeaseHeldError,
   FactoryOrchestrator,
   IMPLEMENTATION_LEASE_MS,
@@ -45,6 +46,77 @@ const review = {
 };
 
 describe('FactoryOrchestrator', () => {
+  test('a retried failed run gets a new attempt with its own journal entries', async () => {
+    const orchestrator = new FactoryOrchestrator(new MemoryFactoryRunStore(), { maxAttempts: 1 });
+    const { run } = await orchestrator.start(task);
+    await orchestrator.classify(run.id, classification);
+    await orchestrator.plan(run.id, plan);
+    await orchestrator.beginImplementation(run.id);
+    const first = await orchestrator.recordImplementation(run.id, {
+      ...implementation,
+      workspaceId: `${run.id}-a1`,
+      commitSha: 'a'.repeat(40),
+    });
+    const performed: string[] = [];
+    const push = (commitSha: string, branch = first.branch!) =>
+      orchestrator.runEffect(
+        run.id,
+        { kind: 'push', branch, commitSha },
+        {
+          async perform() {
+            performed.push(`push:${branch}@${commitSha}`);
+            return {};
+          },
+          async reconcile() {
+            return null;
+          },
+        },
+      );
+    await push('a'.repeat(40));
+    await orchestrator.recordVerification(run.id, false, 'Verification command failed.');
+    await assert.rejects(() => orchestrator.retry(`${run.id}-missing`), /does not exist/);
+
+    const retried = await orchestrator.retry(run.id);
+
+    assert.equal(retried.state, 'planned');
+    assert.equal(retried.branch, 'factory/94-add-factory-pipeline-attempt-2');
+    assert.equal(retried.failure, undefined);
+    assert.equal(retried.implementation, undefined);
+    assert.equal(retried.previousAttempts?.length, 1);
+    assert.equal(retried.previousAttempts?.[0]?.failure, 'Verification command failed.');
+    assert.equal(retried.previousAttempts?.[0]?.branch, 'factory/94-add-factory-pipeline');
+    assert.equal(retried.previousAttempts?.[0]?.implementation?.commitSha, 'a'.repeat(40));
+    // A duplicate delivery and a second retry do not add another attempt.
+    assert.equal((await orchestrator.start(task)).run.previousAttempts?.length, 1);
+    await assert.rejects(() => orchestrator.retry(run.id), /is planned; expected failed/);
+
+    // The attempt limit counts claims of this attempt only; the clone is fresh (lease attempt 2).
+    const claimed = await orchestrator.beginImplementation(run.id);
+    assert.equal(claimed.implementationLease?.attempt, 2);
+    await orchestrator.recordImplementation(run.id, {
+      ...implementation,
+      workspaceId: `${run.id}-a2`,
+      commitSha: 'b'.repeat(40),
+    });
+    await push('b'.repeat(40), retried.branch);
+    await push('b'.repeat(40), retried.branch);
+    await assert.rejects(() => push('c'.repeat(40), retried.branch), FactoryEffectConflictError);
+
+    assert.deepEqual(performed, [
+      `push:factory/94-add-factory-pipeline@${'a'.repeat(40)}`,
+      `push:factory/94-add-factory-pipeline-attempt-2@${'b'.repeat(40)}`,
+    ]);
+    const stored = parseFactoryRun(JSON.parse(JSON.stringify(await orchestrator.get(run.id))));
+    assert.deepEqual(
+      stored.effects?.map(({ kind, runAttempt, status }) => ({ kind, runAttempt, status })),
+      [
+        { kind: 'push', runAttempt: 1, status: 'confirmed' },
+        { kind: 'push', runAttempt: 2, status: 'confirmed' },
+      ],
+    );
+    assert.equal(stored.previousAttempts?.[0]?.failure, 'Verification command failed.');
+  });
+
   test('one process holds the implementation lease until it expires', async () => {
     const store = new MemoryFactoryRunStore();
     let now = 1_000_000;
