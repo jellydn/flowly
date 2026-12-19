@@ -55,6 +55,37 @@ describe('FactoryGitAdapter', () => {
     assert.match(diff, /\+factory output/);
   });
 
+  test('clones and diffs against a non-main base branch of the source checkout', async () => {
+    const fixture = await createGitFixture();
+    await git(['checkout', '-b', 'develop'], fixture.source);
+    await writeFile(path.join(fixture.source, 'develop.txt'), 'only on develop\n');
+    await git(['add', 'develop.txt'], fixture.source);
+    await git(
+      ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', 'commit', '-m', 'dev'],
+      fixture.source,
+    );
+    const adapter = new FactoryGitAdapter({
+      sourceRepository: fixture.source,
+      workspaceRoot: fixture.workspaces,
+    });
+    const workspace = await adapter.createWorkspace(
+      'run-228',
+      'factory/228-base',
+      'origin/develop',
+    );
+
+    assert.equal(
+      await readFile(path.join(workspace.path, 'develop.txt'), 'utf8'),
+      'only on develop\n',
+    );
+    await writeFile(path.join(workspace.path, 'candidate.txt'), 'factory output\n');
+    const commit = await adapter.commit(workspace, 'feat: implement issue 228');
+    assert.deepEqual(commit.changedFiles, ['candidate.txt']);
+    const diff = await adapter.readDiff(workspace);
+    assert.match(diff, /candidate\.txt/);
+    assert.doesNotMatch(diff, /develop\.txt/);
+  });
+
   test('restores the same workspace without replacing its changes', async () => {
     const fixture = await createGitFixture();
     const adapter = new FactoryGitAdapter({
