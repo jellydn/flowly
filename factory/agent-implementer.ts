@@ -32,8 +32,18 @@ export function createAgentFactoryImplementer(
 
 /** Host variables the implementer process needs besides its model key. */
 const IMPLEMENTER_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR'] as const;
-/** Flue model providers whose key variable is not `<PROVIDER>_API_KEY`. */
-const PROVIDER_KEY_ENV: Record<string, string> = { google: 'GEMINI_API_KEY' };
+/**
+ * Flue model providers whose key variable is not `<PROVIDER>_API_KEY`. Every
+ * other provider uses that pattern, such as `OPENROUTER_API_KEY`.
+ */
+const PROVIDER_KEY_ENV: Record<string, string> = {
+  azure: 'AZURE_OPENAI_API_KEY',
+  google: 'GEMINI_API_KEY',
+  'google-vertex': 'GOOGLE_CLOUD_API_KEY',
+  huggingface: 'HF_TOKEN',
+  moonshotai: 'MOONSHOT_API_KEY',
+  'vercel-ai-gateway': 'AI_GATEWAY_API_KEY',
+};
 
 /**
  * Explicit environment for the implementer process: base variables, the

@@ -69,3 +69,8 @@ fails closed.
   cannot reach the clone by its working directory, but it is not a sandbox. Host
   isolation of verification is a separate decision (issue #177).
 - Each implementation and verification copies the committed tree once.
+- The `pushToken` header is the only push credential for an HTTPS remote. The
+  clone never inherited the header that `actions/checkout` stores in the source
+  checkout, so the first live Actions run is the first end-to-end check of this
+  path. It needs `GITHUB_TOKEN` with `contents: write`, which the `factory` job
+  sets.

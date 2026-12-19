@@ -52,6 +52,8 @@ export function trustedGitEnvironment(
   const remote = URL.canParse(credentials.remoteUrl) ? new URL(credentials.remoteUrl) : undefined;
   if (credentials.token && remote?.protocol === 'https:') {
     const basic = Buffer.from(`x-access-token:${credentials.token}`).toString('base64');
+    // Git applies `http.<url>.*` to every remote URL under that prefix, so the
+    // origin (`https://github.com`) covers the repository URL.
     env.GIT_CONFIG_COUNT = '1';
     env.GIT_CONFIG_KEY_0 = `http.${remote.origin}/.extraheader`;
     env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
