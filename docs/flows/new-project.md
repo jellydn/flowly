@@ -113,13 +113,13 @@ Make this skeleton by hand, then use the issues flow for each next step:
 - the factory workflow and configuration (steps 5 and 6).
 
 Then write small issues, one feature each. Avoid issues that need a new
-dependency until dependency preparation exists.
+dependency until dependency preparation exists ([#177](https://github.com/jellydn/flowly/issues/177)).
 
 ## Gaps in this flow
 
-- No ready workflow for repositories other than jellydn/flowly.
-- No dependency installation before checks.
+- No ready workflow for repositories other than jellydn/flowly ([#227](https://github.com/jellydn/flowly/issues/227)).
+- No dependency installation before checks ([#177](https://github.com/jellydn/flowly/issues/177)).
 - No scaffolding from an empty repository.
-- Default branch must be `main`.
+- Default branch must be `main` ([#228](https://github.com/jellydn/flowly/issues/228)).
 - No project registry: identity comes from `GITHUB_REPOSITORY` and the checkout
   ([ADR 0011](../adr/0011-projects-and-runners.md), proposed).

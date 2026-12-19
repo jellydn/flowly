@@ -86,13 +86,13 @@ To see a run's full record, use `npm run factory -- runs show <id>`, `timeline
 
 ## Other entry points
 
-| Starting point                | Status            | What exists                                                                                                                                       |
-| ----------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A PR that a person wrote      | Works             | The PR reviewer runs on non-draft PR open, reopen, sync, and ready-for-review events. It comments or requests changes. It does not write code.    |
-| A failed CI run on `main`     | Gap               | The event router parses `workflow_run` events, but no route sends them to an agent. Open an issue with the failure log, then use the issues flow. |
-| A Linear or Jira ticket       | Gap               | No intake code. Copy the ticket to a GitHub issue, then use the issues flow.                                                                      |
-| A migration across many files | Gap               | Campaign code in `factory/campaign*.ts` plans and runs approved batches, but no command or workflow starts a campaign. Only tests call it.        |
-| A backlog of many issues      | Works, one by one | Label each issue. Each issue gets its own run and concurrency group. There is no queue, priority order, or shared budget.                         |
+| Starting point                | Status            | What exists                                                                                                                                                                                       |
+| ----------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A PR that a person wrote      | Works             | The PR reviewer runs on non-draft PR open, reopen, sync, and ready-for-review events. It comments or requests changes. It does not write code.                                                    |
+| A failed CI run on `main`     | Gap               | The event router parses `workflow_run` events, but no route sends them to an agent. Open an issue with the failure log, then use the issues flow.                                                 |
+| A Linear or Jira ticket       | Gap               | No intake code. Copy the ticket to a GitHub issue, then use the issues flow.                                                                                                                      |
+| A migration across many files | Gap               | Campaign code in `factory/campaign*.ts` plans and runs approved batches, but no command or workflow starts a campaign ([#231](https://github.com/jellydn/flowly/issues/231)). Only tests call it. |
+| A backlog of many issues      | Works, one by one | Label each issue. Each issue gets its own run and concurrency group. There is no queue, priority order, or shared budget.                                                                         |
 
 ## Patterns we took from other factories
 
@@ -105,6 +105,6 @@ lists the factories we compared. Three patterns shaped these flows:
 - **Alerts become tasks before code changes.** OpenAI's Performance Factory goes
   from an alert to a diagnosis and a proposed fix, with human approval before
   deploy and a check that the problem stopped after deploy. The Sentry flow uses
-  the first half. The "check after deploy" half is a gap.
+  the first half. The "check after deploy" half is a gap ([#232](https://github.com/jellydn/flowly/issues/232)).
 - **A human approves the plan before work.** Factory's Missions ask a human to
   approve the plan. Flowly's default plan-only gate does the same.

@@ -54,9 +54,10 @@ deploy, and then confirms recovery.
    recorded, and one draft PR on a `factory/*` branch. It does not include
    GitHub CI or human acceptance.
 5. **Record the gaps as follow-up work**, not as features: a workflow for other
-   repositories, dependency preparation before checks, retry on the same issue,
-   a configurable base branch, Sentry intake per item 2, a campaign entry point,
-   and post-deploy recovery checks.
+   repositories (#227), dependency preparation before checks (#177), continuing
+   a `needs-input` run (#193), retrying a failed run (#229), a configurable base
+   branch (#228), Sentry intake per item 2 (#230), a campaign entry point (#231),
+   and post-deploy recovery checks (#232).
 
 ## Alternatives
 

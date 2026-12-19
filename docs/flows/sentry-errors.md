@@ -66,15 +66,15 @@ after the plan. Reasons:
 
 ## What Flowly does not do for errors
 
-- **No direct Sentry intake.** No webhook, API client, or event route.
+- **No direct Sentry intake** ([#230](https://github.com/jellydn/flowly/issues/230)). No webhook, API client, or event route.
 - **No reproduction against production data.** Checks run offline in a clone.
-- **No check after deploy.** OpenAI's Performance Factory confirms that the
+- **No check after deploy** ([#232](https://github.com/jellydn/flowly/issues/232)). OpenAI's Performance Factory confirms that the
   problem stopped after a fix ships. Flowly ends at the draft PR and does not
   watch Sentry for the error to stop or come back.
 - **No Sentry reference in the PR.** The PR body says `Closes #<issue>` only.
   Add the Sentry short ID yourself if you use Sentry's "resolve via PR".
 
-## Proposed design if we build Sentry intake
+## Proposed design if we build Sentry intake ([#230](https://github.com/jellydn/flowly/issues/230))
 
 [ADR 0018](../adr/0018-usage-flows-and-issue-intake.md) (proposed) keeps the
 GitHub issue as the only factory intake. A future Sentry adapter would:

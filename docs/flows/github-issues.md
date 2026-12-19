@@ -10,15 +10,15 @@ checks, reviews the diff independently, and opens a draft PR.
 does not set an autonomy policy or a confirmation, so the default `plan-only`
 level applies. You must add one of them to get a draft PR (step 2 below).
 
-No issue in jellydn/flowly has run this flow end to end yet; the repository has
-no `factory` label. The steps below come from the source code and its tests.
+No issue in jellydn/flowly has run this flow end to end yet. The steps below
+come from the source code and its tests.
 
 ## Before you start
 
 - The repository runs Flowly's event router workflow. For jellydn/flowly it is
   checked in. For another repository, do the [new project flow](./new-project.md) first.
 - The default branch is `main`. Flowly clones `origin/main` and opens PRs
-  against `main`; other base branches are not supported.
+  against `main`; other base branches are not supported ([#228](https://github.com/jellydn/flowly/issues/228)).
 - The plan's check commands can run **offline in a fresh clone**. Flowly does
   not install dependencies, and checks have no network. A check such as
   `npm test` fails when it needs `npm ci` first. See
@@ -101,7 +101,8 @@ Cautions:
 
 - **Demotions are sticky.** A `demotions` entry applies to every later run in the
   repository once any earlier run recorded that event. There is no decay or
-  reset. Leave `demotions` out unless you want that.
+  reset. Leave `demotions` out unless you want that. [#223](https://github.com/jellydn/flowly/issues/223) changes this so
+  demotions expire.
 - **Promotion counts all runs in the repository**, from the bot's hidden run
   comments. See `factory-autonomy.example.json`.
 
@@ -121,10 +122,11 @@ Keep it small: one change that fits in one PR and in the 30-minute job limit.
 
 ## Gaps in this flow
 
-- **No retry on the same issue** after "needs input" or a failed check. Open a new issue.
+- **No retry on the same issue** after "needs input" ([#193](https://github.com/jellydn/flowly/issues/193)) or a failed
+  check ([#229](https://github.com/jellydn/flowly/issues/229)). Open a new issue.
 - **No reaction to comments.** Answering the classifier's questions in a comment does nothing.
-- **Base branch is fixed to `main`.**
-- **Checks cannot install dependencies.** See [new project](./new-project.md#make-checks-run-offline).
+- **Base branch is fixed to `main`** ([#228](https://github.com/jellydn/flowly/issues/228)).
+- **Checks cannot install dependencies** ([#177](https://github.com/jellydn/flowly/issues/177)). See [new project](./new-project.md#make-checks-run-offline).
 - **Check commands come from the model's plan**, not from a trusted
   repository list ([#181](https://github.com/jellydn/flowly/issues/181)).
-- **No issue comment explains a failed check.** Read the Actions log or `npm run factory -- runs explain <id>`.
+- **No issue comment explains a failed check** ([#229](https://github.com/jellydn/flowly/issues/229)). Read the Actions log or `npm run factory -- runs explain <id>`.
