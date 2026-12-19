@@ -18,6 +18,7 @@ import type { FactoryAutonomyPolicy, FactoryManualConfirmation, FactoryRun } fro
 import { assertFactoryAutonomyGate, factoryAutonomyGateAllowed } from './autonomy.ts';
 import { stageCapabilitiesFromAudit } from './capabilities.ts';
 import { bindDraftPublisher } from './capability-guard.ts';
+import { repairOrStop } from './repair.ts';
 
 export type IndependentReviewPipelineDependencies = {
   orchestrator: FactoryOrchestrator;
@@ -55,6 +56,22 @@ export async function runIndependentReviewAndPublish(
 
   let reviewed = current.review ? current : await recordIndependentReview(current, dependencies);
   if (!reviewed.review?.readyForHumanReview) {
+    // With a repair policy, changes requested start a repair round; at the limit nothing publishes.
+    const repair = await repairOrStop(reviewed, 'review-failure', dependencies);
+    if (repair.outcome === 'repair') return repair.run;
+    if (repair.outcome === 'stop') {
+      const stopped = await dependencies.orchestrator.applyAutonomyEvent(
+        reviewed.id,
+        'review-failure',
+        dependencies.autonomyPolicy,
+        undefined,
+      );
+      await dependencies.progress?.publish(
+        stopped.task,
+        `Factory run stopped without a draft PR. ${stopped.failure}`,
+      );
+      return stopped;
+    }
     reviewed = await dependencies.orchestrator.applyAutonomyEvent(
       reviewed.id,
       'review-failure',
