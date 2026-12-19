@@ -33,8 +33,8 @@ first end-to-end run.
 | 0     | `factory` label, #223        | `factory` label created; #223 bounds demotions to the last 10 runs                                               | Now                                       | F17                  |
 | 1     | #177, #178, #179, #180, #188 | Isolated verification, trusted Git, run/effect journal, operator approval, project identity                      | Running now                               | F3, F6, F7, F8, F16  |
 | 2     | #181                         | Mandatory checks bound to the exact candidate                                                                    | #177 merged                               | F6                   |
-| 2     | #193                         | Risk-adaptive review and bounded repair; smolvm path can publish a draft                                         | Wave 1 safety PRs merged                  | F1, F4, F5, F10, F18 |
-| 2     | #229                         | Operator retry of a failed run on the same issue; the issue names the failed check                               | #179 merged                               | F19                  |
+| 2     | #193                         | Risk-adaptive review and bounded repair; smolvm path can publish a draft                                         | #225 (#179) and wave 1 safety PRs merged  | F1, F4, F5, F10, F18 |
+| 2     | #229                         | Operator retry of a failed run on the same issue; the issue names the failed check                               | #225 (#179) merged                        | F19                  |
 | 3     | #182                         | Candidate evidence survives worker loss                                                                          | #178, #179, #181 merged                   | F2, F8               |
 | 3     | #203                         | Acceptance-criterion evidence in the PR body                                                                     | #181 merged                               | F9                   |
 | 4     | #183                         | Outcome accounting, metrics command, held-out pilot                                                              | Accounting: now. Pilot: #177–#182 merged  | F11–F14              |
@@ -108,6 +108,13 @@ Approved by the owner on 2026-12-19. #183 reports the pilot against them.
 - **ADR numbers.** Open PRs hold 0014 (#221), 0015 (#177), 0016 (#179),
   0017 (#178), 0018 (#222), 0019 (#223), and 0020 (#188, if needed). Give each
   new thread the next free number.
+- **Journal keys (#179, PR #225).** The run/effect journal keeps one entry per
+  effect kind. Before #193 (repair) or #229 (retry) pushes a second commit or
+  opens a second attempt, it must extend that key, for example with the
+  attempt or round number. #216 stays open: Actions still relies on the
+  one-writer concurrency group.
+- **Security failures need a human reset (#223).** The 10-run window does not
+  apply to `security-failure`; the owner resets it on purpose.
 - **Defect undercount.** The defect rate depends on people labeling
   `factory-defect` issues.
 - **Free default model.** The default factory model is an OpenRouter free

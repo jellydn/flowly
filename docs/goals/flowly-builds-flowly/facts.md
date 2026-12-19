@@ -16,6 +16,6 @@
 - F14. The #183 pilot runs 10 held-out Flowly issues with 3 attempts each, with pinned fixtures, and commits raw results next to the measure report.
 - F15. `npm run check` stays deterministic: no test, eval gate, or CI job makes a live provider call or a deployment.
 - F16. A mandatory check that needs installed dependencies (such as `npm test`) passes offline, because a separate bounded preparation step installs them from the lockfile before the check runs.
-- F17. A demotion event lowers the autonomy level only while it appears in the last 10 runs of the repository, so one old failure does not cap every later run (#223).
+- F17. A demotion event lowers the autonomy level only while it appears in the last 10 runs of the repository, so one old failure does not cap every later run; a `security-failure` stays until a human resets it (#223).
 - F18. A run that stops at `needs-input` resumes on the same run after a human answers, without a second draft PR.
 - F19. An operator retry starts a new attempt for a failed run on the same issue, keeps the earlier attempt in the counts, and the issue comment names the failed check (#229).
