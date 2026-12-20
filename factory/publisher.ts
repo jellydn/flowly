@@ -173,8 +173,12 @@ export function renderFactoryPrBody(run: FactoryRun): string {
       : run.review.unresolvedFindings.map((finding) => `- ${finding}`).join('\n');
   const files = run.implementation.changedFiles.map((file) => `- ${file}`).join('\n');
 
+  // A campaign batch is one of many PRs for its issue, so merging it must not close the issue.
+  const { campaign, issueNumber } = run.task;
   return [
-    `Closes #${run.task.issueNumber}`,
+    campaign
+      ? `Part of #${issueNumber} (migration campaign ${campaign.campaignId}, ${campaign.batchId})`
+      : `Closes #${issueNumber}`,
     '',
     '## Implementation summary',
     '',

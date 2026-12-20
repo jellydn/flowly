@@ -10,14 +10,17 @@ This project has been rebranded from **flue-repo-assistant** to **Flowly** to be
 ## What Changed
 
 ### Package Name
+
 - **Old**: `flue-repo-assistant`
 - **New**: `flowly`
 
 ### Repository URL
+
 - **Old**: `https://github.com/jellydn/flue-repo-assistant`
 - **New**: `https://github.com/jellydn/flowly`
 
 ### Project Description
+
 - **Old**: "A bounded, read-only repository analysis agent built with Flue."
 - **New**: "AI-native engineering assistant for modern development."
 
@@ -35,6 +38,7 @@ cp .env.example .env
 ### If You Have an Existing Clone
 
 #### Option 1: Update Remote URL (Recommended)
+
 GitHub automatically redirects the old URL to the new one, so your existing clone will continue to work. However, it's recommended to update your remote:
 
 ```bash
@@ -44,6 +48,7 @@ git remote -v  # verify the change
 ```
 
 #### Option 2: Fresh Clone
+
 If you prefer to start fresh:
 
 ```bash
@@ -67,14 +72,18 @@ The npm package name has changed from `flue-repo-assistant` to `flowly`. If you'
 ## For Contributors
 
 ### Branch Names
+
 No changes required - existing branch names and pull requests will continue to work.
 
 ### CI/CD
+
 - Workflow names have been updated but functionality remains the same
 - Badge URLs in your forks may need updating if you reference the main repo
 
 ### Environment Variables
+
 The repository-assistant environment variables remain unchanged:
+
 - `REPO_ASSISTANT_MODEL`
 - `REPO_ASSISTANT_MAX_STEPS`
 - `REPO_ASSISTANT_DEBUG`
@@ -102,16 +111,20 @@ for the legacy configuration and persisted-state identifiers listed below.
 ## Backward Compatibility
 
 ### GitHub Redirects
+
 After the repository is renamed on GitHub:
+
 - Old URLs (`jellydn/flue-repo-assistant`) automatically redirect to new URLs (`jellydn/flowly`)
 - Existing clones, forks, and links continue to work
 - CI badge URLs update automatically
 
 ### Package Name
+
 - The old package name (`flue-repo-assistant`) may be deprecated on npm
 - Users should update to `flowly` for future releases
 
 ### Environment Variables
+
 - All `REPO_ASSISTANT_*` environment variables remain unchanged
 - New eval configuration should use `FLOWLY_EVAL_*`; supported legacy
   `FLUE_EVAL_*` names continue to work
@@ -139,6 +152,7 @@ remains callable; its user-facing output identifies the product as Flowly.
 ## Support
 
 If you encounter any issues during migration:
+
 1. Check this guide for updates
 2. Open an issue on [GitHub](https://github.com/jellydn/flowly/issues)
 3. Reference issue #84 for the original rebranding decision
@@ -146,6 +160,7 @@ If you encounter any issues during migration:
 ## Rationale
 
 The rebranding enables Flowly to expand beyond repository review into:
+
 - Multi-agent workflows
 - Advisor models
 - Repository intelligence

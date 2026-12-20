@@ -2,6 +2,7 @@
 page: benchmark
 layout: standard
 ---
+
 Build `docs/benchmark.html`, a reference page for the model evaluation
 benchmark (`eval/framework`). Same single-file pattern as `docs/index.html` —
 copy the header/nav/footer from `docs/index.html` verbatim and mark
@@ -15,6 +16,7 @@ choosing models for that factory; do not imply that Flowly is a hosted service,
 installs itself into repositories, or auto-merges and auto-approves changes.
 
 Facts to cover (verify against `eval/README.md` and `scripts/flowly-eval.ts`):
+
 - ORI-Eval-inspired framework; 7 capstone scenarios; deterministic mode needs
   no LLM key (safe for CI); `--live` uses an OpenAI-compatible client.
 - CLI: `npm run eval -- run | compare | leaderboard | report | review`.
@@ -30,6 +32,7 @@ Facts to cover (verify against `eval/README.md` and `scripts/flowly-eval.ts`):
 [Copy from `.design/DESIGN.md` Section 6]
 
 **Page Structure:**
+
 1. Header/nav/footer copied from `docs/index.html`
 2. Hero: "Benchmark your model. Trust the numbers."
 3. Quick-reference: the five CLI subcommands as cards
