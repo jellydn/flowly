@@ -542,11 +542,8 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
       outcome: 'pass',
       polledAt: [0, 90_000],
     });
-    // The deadline still bounds the wait.
-    assert.deepEqual(await observeRateLimitedOnce(60_000), {
-      outcome: 'pass',
-      polledAt: [0, 60_000],
-    });
+    // A delay that ends after the deadline stops the wait without another poll.
+    await assert.rejects(() => observeRateLimitedOnce(60_000), /failed with 403/);
   });
 
   test('maps check runs and commit statuses the way required checks count them', () => {

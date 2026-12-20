@@ -123,6 +123,16 @@ export function classifyError(error: unknown): ReliabilityError {
   if (error instanceof Error) {
     const msg = error.message;
 
+    // A client that saw the server's own rate-limit signal (GitHub answers its
+    // primary rate limit with 403). Checked before the text rules, which can
+    // match the request path; a plain 403 stays a PermissionError.
+    const signal = error as { rateLimited?: unknown; retryAfterMs?: unknown };
+    if (signal.rateLimited === true) {
+      const retryAfterMs =
+        typeof signal.retryAfterMs === 'number' ? signal.retryAfterMs : undefined;
+      return new RateLimitError(msg, retryAfterMs, error);
+    }
+
     // Node filesystem codes
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return new NotFoundError(msg, error);
@@ -131,16 +141,6 @@ export function classifyError(error: unknown): ReliabilityError {
       return new TimeoutError(msg, 0, error);
     if (code === 'ECONNRESET' || code === 'ECONNREFUSED')
       return new ExternalServiceError(msg, undefined, error);
-
-    // A client that saw the server's own rate-limit signal (GitHub answers its
-    // primary rate limit with 403). Checked first, so a plain 403 stays a
-    // PermissionError.
-    const signal = error as { rateLimited?: unknown; retryAfterMs?: unknown };
-    if (signal.rateLimited === true) {
-      const retryAfterMs =
-        typeof signal.retryAfterMs === 'number' ? signal.retryAfterMs : undefined;
-      return new RateLimitError(msg, retryAfterMs, error);
-    }
 
     // HTTP-like patterns in message
     if (/\b401\b/.test(msg) || /unauthor/i.test(msg)) return new AuthenticationError(msg, error);

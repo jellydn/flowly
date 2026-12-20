@@ -223,7 +223,7 @@ To also wait for the repository's own GitHub checks on the draft PR, add a `gith
 { "version": 1, "mandatory": ["npm test"], "github": { "checks": ["check"], "timeoutMinutes": 10 } }
 ```
 
-- After it opens the draft PR, Flowly reads the named check runs and commit statuses on the exact commit it pushed, every 30 seconds, until they pass, one fails, or `timeoutMinutes` (default 10, at most 60) ends. A rate limit or 5xx answer only skips that poll; after a rate limit, the next poll waits for GitHub's `retry-after` or `x-ratelimit-reset` delay, within the timeout (ADR 0038). It only reads; it never merges, approves, or marks the PR ready for review.
+- After it opens the draft PR, Flowly reads the named check runs and commit statuses on the exact commit it pushed, every 30 seconds, until they pass, one fails, or `timeoutMinutes` (default 10, at most 60) ends. A rate limit or 5xx answer only skips that poll; after a rate limit, the next poll waits for GitHub's `retry-after` or `x-ratelimit-reset` delay, and a delay that ends after the timeout stops the wait (ADR 0038). It only reads; it never merges, approves, or marks the PR ready for review.
 - The run completes only when every named check passed. A failed, missing, or timed-out check fails the run and records which check; with a `repair` policy, the next repair round starts.
 - If someone pushes to the PR branch during the wait, the observation no longer applies and the run stops without a repair.
 

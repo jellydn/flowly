@@ -111,9 +111,13 @@ export async function observeGitHubChecks(
     } catch (error) {
       // A rate limit or 5xx during a minutes-long wait should not end the run; the deadline still bounds it.
       const classified = classifyError(error);
-      if (!classified.retryable || now() >= deadline) throw error;
-      // Polling before GitHub's rate-limit delay ends only wastes quota.
-      await poll(classified instanceof RateLimitError ? classified.retryAfterMs : undefined);
+      // Polling before GitHub's rate-limit delay ends only wastes quota, so a
+      // delay that ends after the deadline stops the wait now.
+      const serverDelayMs =
+        classified instanceof RateLimitError ? (classified.retryAfterMs ?? 0) : 0;
+      if (!classified.retryable || now() >= deadline || now() + serverDelayMs > deadline)
+        throw error;
+      await poll(serverDelayMs);
       continue;
     }
     const checks = input.required.map((name) => ({ name, state: stateOf(name, states) }));

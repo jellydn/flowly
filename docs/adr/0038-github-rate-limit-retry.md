@@ -40,7 +40,8 @@ not become retryable in general: a missing permission must still fail at once.
    other 403 stays a `PermissionError`.
 3. **Callers wait at least the server delay, within their own bound.**
    `observeGitHubChecks` sleeps the larger of its poll interval and the
-   delay, and never past its deadline. `runWithRetry` waits the larger of its
+   delay. When the delay ends after its deadline, it stops at once with the
+   rate-limit error instead of polling before GitHub allows it. `runWithRetry` waits the larger of its
    backoff and the delay, and never more than `maxDelayMs`.
 
 This changes point 2 of ADR 0029: a transient read error still skips the
@@ -58,9 +59,13 @@ interval.
 
 ### 📋 Negative
 
-- A primary-limit reset can be up to an hour away. The checks wait still
-  ends at its deadline (at most 60 minutes), so a long reset can end the run
-  as `timeout` or with the 403.
+- A primary-limit reset can be up to an hour away. When it ends after the
+  checks wait's deadline (at most 60 minutes), the wait stops with the 403
+  and the run fails; `runs retry` can start a new attempt after the reset.
+- `createGitHubFactoryChecksClient` reads check runs and commit statuses in
+  parallel. When one read fails with a 5xx first, the observer sees only that
+  error and waits a normal poll; the next poll then gets the rate limit and
+  its delay.
 - `runWithRetry` caps the delay at `maxDelayMs` (default 5 seconds), so a
   longer server delay can still make it retry too early and fail. Callers
   that need the full delay must use their own deadline, as the checks wait

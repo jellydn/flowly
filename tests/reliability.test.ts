@@ -244,6 +244,14 @@ describe('runWithRetry', () => {
     // The 403 body alone is the signal: GitHub's primary rate limit.
     assert.equal(isTransient(forbidden('{"message":"API rate limit exceeded for x."}')), true);
     assert.equal(classifyError(forbidden('', 0)).category, 'rate_limit');
+    // The signal wins over text rules that match the request path.
+    const inTimeoutRepo = new GitHubApiError(
+      'GET /repos/o/timeout-tools failed with 403',
+      403,
+      '',
+      0,
+    );
+    assert.equal(classifyError(inTimeoutRepo).category, 'rate_limit');
     const plain = classifyError(forbidden('{"message":"Resource not accessible by integration"}'));
     assert.equal(plain.category, 'permission');
     assert.equal(plain.retryable, false);
