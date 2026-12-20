@@ -43,6 +43,13 @@ export type FactoryMetricsInput = {
 
 export type MetricStatus = 'pass' | 'fail' | 'unknown';
 
+/**
+ * Where a time-to-PR sample ends (ADR 0040): `checks-passed` is the `run.completed`
+ * event after the configured GitHub checks passed (ADR 0029); `draft-published` is
+ * the first draft PR of a task that observed no GitHub checks.
+ */
+export type TimeToPrEnd = 'checks-passed' | 'draft-published';
+
 export type FactoryMetricsReport = {
   asOf: string;
   admittedTasks: number;
@@ -67,7 +74,13 @@ export type FactoryMetricsReport = {
   };
   timeToPr: {
     samples: number;
+    /** One entry per sample, with the end point it used. */
+    sampleEnds: Array<{ task: string; minutes: number; end: TimeToPrEnd }>;
     unknownValues: number;
+    /** Tasks whose GitHub checks never reported (`missing`): still open, so the status is unknown. */
+    pending: string[];
+    /** Tasks whose GitHub checks failed, timed out, or saw the head move: never human-ready. */
+    notHumanReady: string[];
     medianMinutes?: number;
     p95Minutes?: number;
     approvalWait: { samples: number; medianMinutes?: number; p95Minutes?: number };
@@ -94,10 +107,14 @@ export const FACTORY_METRIC_TARGETS = {
 const DEFECT_WINDOW_MS = 30 * 24 * 60 * 60_000;
 
 type Task = {
+  key: string;
   events: FactoryRunEvent[];
   prNumbers: number[];
   admittedAt?: number;
-  prReadyAt?: number;
+  draftAt?: number;
+  checksPassedAt?: number;
+  /** Outcome of the task's latest GitHub checks observation. */
+  lastChecks?: string;
 };
 
 export function computeFactoryMetrics(input: FactoryMetricsInput): FactoryMetricsReport {
@@ -122,22 +139,29 @@ export function computeFactoryMetrics(input: FactoryMetricsInput): FactoryMetric
   const interventionValue = tasks.length > 0 ? interventionTotal / tasks.length : undefined;
 
   const durations: number[] = [];
+  const sampleEnds: FactoryMetricsReport['timeToPr']['sampleEnds'] = [];
+  const pending: string[] = [];
+  const notHumanReady: string[] = [];
   const approvalWaits: number[] = [];
   let unknownTimes = 0;
   tasks.forEach((task, index) => {
-    if (task.prNumbers.length === 0) return;
-    if (task.admittedAt === undefined || task.prReadyAt === undefined) {
-      unknownTimes += 1;
-      return;
+    if (task.draftAt === undefined) return;
+    const ready = humanReady(task, task.draftAt);
+    if (ready === 'pending') pending.push(task.key);
+    else if (ready === 'not-ready') notHumanReady.push(task.key);
+    else if (task.admittedAt === undefined) unknownTimes += 1;
+    else {
+      const duration = minutes(ready.at - task.admittedAt);
+      durations.push(duration);
+      sampleEnds.push({ task: task.key, minutes: duration, end: ready.end });
+      const acceptedTime = acceptance[index];
+      if (acceptedTime !== undefined) approvalWaits.push(minutes(acceptedTime - ready.at));
     }
-    durations.push(minutes(task.prReadyAt - task.admittedAt));
-    const acceptedTime = acceptance[index];
-    if (acceptedTime !== undefined) approvalWaits.push(minutes(acceptedTime - task.prReadyAt));
   });
   const median = percentile(durations, 50);
   const p95 = percentile(durations, 95);
   let timeStatus: MetricStatus = 'unknown';
-  if (median !== undefined && p95 !== undefined && unknownTimes === 0) {
+  if (median !== undefined && p95 !== undefined && unknownTimes === 0 && pending.length === 0) {
     timeStatus =
       median <= targets.timeToPrMedianMinutes && p95 <= targets.timeToPrP95Minutes
         ? 'pass'
@@ -166,7 +190,10 @@ export function computeFactoryMetrics(input: FactoryMetricsInput): FactoryMetric
     },
     timeToPr: {
       samples: durations.length,
+      sampleEnds,
       unknownValues: unknownTimes,
+      pending,
+      notHumanReady,
       medianMinutes: median,
       p95Minutes: p95,
       approvalWait: {
@@ -195,16 +222,37 @@ function groupTasks(events: FactoryRunEvent[]): Task[] {
   }
   for (const event of [...events].sort((left, right) => left.timestamp - right.timestamp)) {
     const key = runTask.get(event.runId) ?? event.runId;
-    const task = tasks.get(key) ?? { events: [], prNumbers: [] };
+    const task = tasks.get(key) ?? { key, events: [], prNumbers: [] };
     tasks.set(key, task);
     task.events.push(event);
     if (event.type === 'run.started') task.admittedAt ??= event.timestamp;
+    const checks = event.metadata.githubChecks;
+    if (typeof checks === 'string') {
+      task.lastChecks = checks;
+      if (event.type === 'run.completed' && checks === 'pass') {
+        task.checksPassedAt ??= event.timestamp;
+      }
+    }
     const prNumber = publishedPr(event);
     if (prNumber === undefined) continue;
-    task.prReadyAt ??= event.timestamp;
+    task.draftAt ??= event.timestamp;
     if (!task.prNumbers.includes(prNumber)) task.prNumbers.push(prNumber);
   }
   return [...tasks.values()];
+}
+
+/**
+ * When a task with a draft PR became ready for a human (ADR 0014, ADR 0040). A task
+ * that observed GitHub checks is ready only at a `run.completed` after they passed.
+ */
+function humanReady(
+  task: Task,
+  draftAt: number,
+): { at: number; end: TimeToPrEnd } | 'pending' | 'not-ready' {
+  if (task.checksPassedAt !== undefined) return { at: task.checksPassedAt, end: 'checks-passed' };
+  if (task.lastChecks === undefined) return { at: draftAt, end: 'draft-published' };
+  // The default Actions token starts no workflows, so `missing` says nothing about the change.
+  return task.lastChecks === 'missing' ? 'pending' : 'not-ready';
 }
 
 /** Draft PR numbers the factory published, so a caller knows which PRs to read. */
@@ -377,6 +425,8 @@ export function formatFactoryMetrics(report: FactoryMetricsReport): string {
   const time = report.timeToPr;
   const defects = report.defectRate;
   const interventions = report.interventionsPerTask;
+  const ends = (end: TimeToPrEnd) => time.sampleEnds.filter((sample) => sample.end === end).length;
+  const tasks = (keys: string[]) => (keys.length > 0 ? keys.join(', ') : 'none');
   let costValue = 'undefined (0 accepted PRs)';
   if (cost.valueUsd !== undefined) {
     costValue = `${cost.unknownValues > 0 ? '≥ ' : ''}${number(cost.valueUsd, ' USD')}`;
@@ -424,7 +474,11 @@ export function formatFactoryMetrics(report: FactoryMetricsReport): string {
     '',
     `Cost: reported ${cost.reportedUsd} USD, estimated ${cost.estimatedUsd} USD, ${cost.unknownValues} unknown values.`,
     `Interventions: ${kinds}. Routine final approvals: ${interventions.finalApprovals}.`,
-    `Time to PR: ${time.samples} PRs, ${time.unknownValues} unknown values. Approval wait: median ${number(time.approvalWait.medianMinutes, ' min')}, p95 ${number(time.approvalWait.p95Minutes, ' min')} over ${time.approvalWait.samples} accepted PRs.`,
+    `Time to PR: ${time.samples} PRs (${ends('checks-passed')} at run.completed after GitHub checks passed, ${ends('draft-published')} at draft publication), ${time.unknownValues} unknown values. Pending (GitHub checks never reported) ${tasks(time.pending)}; not human-ready (GitHub checks failed, timed out, or the head moved) ${tasks(time.notHumanReady)}. Approval wait: median ${number(time.approvalWait.medianMinutes, ' min')}, p95 ${number(time.approvalWait.p95Minutes, ' min')} over ${time.approvalWait.samples} accepted PRs.`,
+    ...time.sampleEnds.map(
+      (sample) =>
+        `  ${sample.task}: ${number(sample.minutes, ' min')} to ${sample.end === 'checks-passed' ? 'run.completed after GitHub checks passed' : 'draft publication'}.`,
+    ),
     `Defects: ${defects.mergedPrs} merged factory PRs; defective ${list(defects.defective)}; pending (merged < 30 days ago) ${list(defects.pending)}.`,
   ].join('\n');
 }
