@@ -12,6 +12,7 @@ import { createAgentFactoryImplementer } from '../factory/agent-implementer.ts';
 import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
 import { parseFactoryCapabilityPolicy } from '../factory/capabilities.ts';
 import { createIssueCommentProgress } from '../factory/defaults.ts';
+import { FileCandidateArtifactStore } from '../factory/candidate-artifact.ts';
 import { FactoryGitAdapter } from '../factory/git.ts';
 import { createGitHubFactoryChecksClient } from '../factory/github-checks.ts';
 import {
@@ -82,6 +83,9 @@ export async function createFactoryDependencies(
     git: gitAdapter,
     store: new FileFactoryWorkspaceStore(
       env.FACTORY_WORKSPACE_STORE ?? path.join(workspaceRoot, '.lifecycle'),
+    ),
+    artifacts: new FileCandidateArtifactStore(
+      env.FACTORY_CANDIDATE_STORE ?? path.join(workspaceRoot, '.candidates'),
     ),
     workspaceRoot,
     repositoryId: options.repository,

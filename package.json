@@ -18,6 +18,7 @@
     "memory": "tsx scripts/memory.ts",
     "project": "tsx scripts/project.ts",
     "ops-digest": "tsx scripts/ops-digest.ts",
+    "check-error-recovery": "tsx scripts/check-error-recovery.ts",
     "ops-digest:publish": "tsx scripts/publish-ops-digest.ts",
     "route-event": "node --import tsx scripts/route-event.ts",
     "test": "tsx --test tests/*.test.ts",

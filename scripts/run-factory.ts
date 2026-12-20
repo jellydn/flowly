@@ -18,6 +18,9 @@
  *                        must have it as a local branch, because the clone copies local branches.
  *   FACTORY_WORKSPACE_ROOT – isolated clone root (defaults to <cwd>/.factory-workspaces)
  *   FACTORY_WORKSPACE_STORE – optional JSON directory for workspace lifecycle records
+ *   FACTORY_CANDIDATE_STORE – directory of saved candidate bundles (defaults to
+ *                            <FACTORY_WORKSPACE_ROOT>/.candidates); another worker that shares it
+ *                            restores a lost clone's candidate (ADR 0034)
  *   FACTORY_RUN_STORE      – local JSON directory (dev only; Actions uses an issue comment)
  *   FACTORY_RUN_DB         – SQLite run journal for one supervised worker (ADR 0016); the
  *                            issue comment becomes a mirror, except with smolvm (no GitHub writes)
