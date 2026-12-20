@@ -644,8 +644,11 @@ function stageEvents(
       return [failed(base, 'implementer', next.failure ?? 'Implementation failed.')];
     case 'reviewing->failed':
       return [failed(base, 'reviewer', next.failure ?? 'Review stopped the run.')];
-    case 'pr-created->failed':
-      return [failed(base, 'publisher', next.failure ?? 'GitHub checks stopped the run.')];
+    case 'pr-created->failed': {
+      const event = failed(base, 'publisher', next.failure ?? 'GitHub checks stopped the run.');
+      event.metadata = { ...event.metadata, ...githubChecksMetadata(next) };
+      return [event];
+    }
     case 'verifying->failed':
       if (!next.implementation?.commands.length) {
         return [failed(base, 'verifier', next.failure ?? 'Verification stopped.')];
@@ -689,7 +692,7 @@ function stageEvents(
             next.implementation?.githubChecks?.outcome === 'pass'
               ? `GitHub checks passed on ${next.implementation.githubChecks.headSha.slice(0, 12)}. Factory run completed without merge or approval.`
               : 'Factory run completed without merge or approval.',
-          metadata: { ...base.metadata, ...criteriaMetadata(next) },
+          metadata: { ...base.metadata, ...criteriaMetadata(next), ...githubChecksMetadata(next) },
         },
       ];
     default:
@@ -746,6 +749,12 @@ function failed(
 function criteriaMetadata(run: FactoryRun): { criteria: CriterionEvidence[]; verified: boolean } {
   const criteria = criterionEvidence(run);
   return { criteria, verified: criteriaVerified(criteria) };
+}
+
+/** The GitHub checks outcome (ADR 0029), which ends "time to PR" in metrics (ADR 0040). */
+function githubChecksMetadata(run: FactoryRun): { githubChecks?: string } {
+  const outcome = run.implementation?.githubChecks?.outcome;
+  return outcome ? { githubChecks: outcome } : {};
 }
 
 function readCriterion(value: unknown, index: number): CriterionEvidence {

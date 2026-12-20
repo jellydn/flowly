@@ -365,6 +365,8 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
       'head:110',
     ]);
     assert.match(result.events!.at(-1)!.summary, /GitHub checks passed on aaaaaaaaaaaa/);
+    // Metrics end time to PR at this event (ADR 0040).
+    assert.equal(result.events!.at(-1)!.metadata.githubChecks, 'pass');
   });
 
   test('fail: a failed check stops the run with repair evidence, before the deadline', async () => {
@@ -388,6 +390,9 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
     assert.deepEqual(result.autonomyEvents, ['verification-failure']);
     assert.equal(checks.sleeps, 0);
     assert.match(progress.at(-1) ?? '', /#110 is not ready for human review/);
+    const stopped = result.events!.find((event) => event.metadata.githubChecks !== undefined);
+    assert.equal(stopped?.type, 'stage.failed');
+    assert.equal(stopped?.metadata.githubChecks, 'fail');
   });
 
   test('missing: a check that never reports fails the run at the deadline', async () => {
