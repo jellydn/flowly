@@ -5,7 +5,7 @@
  */
 
 import type { GitHubCheckRun, GitHubClient, GitHubCommitStatus } from '../github/client.ts';
-import { isTransient } from '../reliability/retry.ts';
+import { classifyError, RateLimitError } from '../reliability/errors.ts';
 import type { FactoryFailedCheck, FactoryRun } from './types.ts';
 
 export type GitHubCheckState = 'success' | 'failure' | 'pending';
@@ -100,7 +100,8 @@ export async function observeGitHubChecks(
   const now = input.now ?? Date.now;
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const deadline = now() + input.timeoutMs;
-  const poll = () => sleep(Math.min(input.pollMs ?? DEFAULT_POLL_MS, deadline - now()));
+  const poll = (serverDelayMs = 0) =>
+    sleep(Math.min(Math.max(input.pollMs ?? DEFAULT_POLL_MS, serverDelayMs), deadline - now()));
   for (;;) {
     let states: Array<{ name: string; state: GitHubCheckState }>;
     let head: string;
@@ -109,8 +110,14 @@ export async function observeGitHubChecks(
       head = await input.client.pullRequestHeadSha(input.prNumber);
     } catch (error) {
       // A rate limit or 5xx during a minutes-long wait should not end the run; the deadline still bounds it.
-      if (!isTransient(error) || now() >= deadline) throw error;
-      await poll();
+      const classified = classifyError(error);
+      // Polling before GitHub's rate-limit delay ends only wastes quota, so a
+      // delay that ends after the deadline stops the wait now.
+      const serverDelayMs =
+        classified instanceof RateLimitError ? (classified.retryAfterMs ?? 0) : 0;
+      if (!classified.retryable || now() >= deadline || now() + serverDelayMs > deadline)
+        throw error;
+      await poll(serverDelayMs);
       continue;
     }
     const checks = input.required.map((name) => ({ name, state: stateOf(name, states) }));
