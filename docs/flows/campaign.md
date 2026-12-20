@@ -92,9 +92,9 @@ npm run campaign -- run typescript-api-migration
 
 ## Gaps in this flow
 
-- **One issue for all batches.** Every batch PR says `Closes #<issue>`, so the
-  first merged batch closes the campaign issue. Progress comments from all
-  batches go to that issue too.
+- **One issue for all batches.** Every batch PR says `Part of #<issue>`, so
+  merging a batch does not close the campaign issue. Close it yourself after
+  the last batch merges. Progress comments from all batches go to that issue too.
 - **Batch runs live in the campaign file.** `npm run factory -- runs show` does
   not see them; use `campaign inspect`. Batch runs record no model usage or cost
   events, so `npm run factory -- metrics` does not count them.

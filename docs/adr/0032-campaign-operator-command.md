@@ -19,8 +19,8 @@ issue #231).
 ADR 0018 makes a labeled GitHub issue the only factory intake. A campaign is a
 second way to start factory runs, for an operator with repository credentials.
 It stays close to that rule: each manifest names one issue, and every batch run
-uses that issue's number for its task, progress comments, and `Closes #<issue>`
-link. It does not need the `factory` label, because the digest-bound approval
+uses that issue's number for its task, progress comments, and a
+`Part of #<issue>` link in its draft PR. It does not need the `factory` label, because the digest-bound approval
 is the human step.
 
 `scripts/run-factory.ts` assembled the production model adapters, workspace
@@ -74,8 +74,8 @@ could drift from it on a security boundary.
 
 ### 📋 Negative
 
-- Every batch PR says `Closes #<issue>`, so the first merged batch closes the
-  campaign issue.
+- Batch PRs say `Part of #<issue>`, not `Closes`, so merging a batch leaves the
+  campaign issue open; the operator closes it after the last batch (#258).
 - Batch runs are not in the factory run stores, so `npm run factory -- runs`
   does not list them; `campaign inspect` does.
 - Workspace lifecycle events and model usage and cost events
