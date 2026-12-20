@@ -341,7 +341,12 @@ async function resumeVerification(
   } catch (error) {
     // A moved base never changes back, so fail the run and let `runs retry` start over.
     if (!(error instanceof FactoryWorkspaceBaseMovedError)) throw error;
-    await markWorkspaceFailed(git, owned.id, owned.attempt);
+    try {
+      await git.fail?.(owned.id, owned.attempt);
+    } catch (failError) {
+      // A newer attempt owns the workspace now, so it also owns the run.
+      if (failError instanceof FactoryWorkspaceFencedError) throw failError;
+    }
     return dependencies.orchestrator.recordVerification(verifying.id, false, error.message);
   }
   const restoreFailure = await restoreRecordedCandidate(git, workspace, verifying, owned.attempt);
