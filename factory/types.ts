@@ -215,7 +215,8 @@ export type FactoryRunExecution = {
  * is known, so a crash between the two leaves `uncertain`, not false success.
  */
 export type FactoryRunEffect = {
-  kind: 'push' | 'draft-pr';
+  /** `delete-branch` removes the pushed branch of an earlier attempt after publication (ADR 0037). */
+  kind: 'push' | 'draft-pr' | 'delete-branch';
   /** Remote identity to reconcile: the branch and, for a push, the exact commit. */
   branch: string;
   commitSha?: string;
@@ -225,7 +226,8 @@ export type FactoryRunEffect = {
   attempt: number;
   /**
    * The run attempt that owns the effect (ADR 0021). With `kind` it is the
-   * journal key; an entry without it belongs to run attempt 1.
+   * journal key; an entry without it belongs to run attempt 1. A
+   * `delete-branch` entry names the earlier attempt whose branch it deletes.
    */
   runAttempt?: number;
   status: 'uncertain' | 'confirmed';

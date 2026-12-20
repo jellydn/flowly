@@ -50,7 +50,17 @@ export type FactoryImplementerInput = {
   /** Records where this attempt runs (executor, VM, base SHA) in the run store. */
   recordExecution?: (execution: Omit<FactoryRunExecution, 'attempt'>) => Promise<void>;
   /** Reports the spend of this attempt; the repair spend limit needs it. */
-  reportUsage?: (usage: { costUsd: number }) => void;
+  reportUsage?: (usage: FactoryImplementerUsage) => void;
+};
+
+/**
+ * Usage of one part of an implementation attempt. A report without a valid
+ * cost makes the cost of the whole attempt unknown, so a spend limit stops.
+ */
+export type FactoryImplementerUsage = {
+  costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
 };
 
 export type FactoryImplementer = {
@@ -93,6 +103,14 @@ export type FactoryGitMutator = {
     artifact: CandidateArtifact,
     fence?: number,
   ): Promise<void>;
+};
+
+/** Removes remote branches of earlier attempts after publication (ADR 0037). */
+export type FactoryBranchCleaner = {
+  /** The commit at the head of the remote branch, or null when it does not exist. */
+  branchHead(branch: string): Promise<string | null>;
+  /** Delete the remote branch only while it still points at `expectedSha`. */
+  deleteBranch(branch: string, expectedSha: string): Promise<void>;
 };
 
 export type FactoryVerifier = {
@@ -490,6 +508,11 @@ async function pushJournaled(
 }
 
 /** A reported spend the repair limit can use: a finite amount of zero or more USD. */
-export function validCostUsd(value: number): boolean {
-  return Number.isFinite(value) && value >= 0;
+export function validCostUsd(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value >= 0;
+}
+
+/** Token counts the usage event can record: whole numbers of zero or more. */
+export function validTokens(value: number | undefined): value is number {
+  return Number.isInteger(value) && value! >= 0;
 }

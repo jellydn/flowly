@@ -3,8 +3,8 @@
 The run journal is an opt-in SQLite database for **one supervised factory worker
 on the user's VPS** ([ADR 0016](./adr/0016-factory-run-effect-journal.md),
 [ADR 0010](./adr/0010-vps-pilot-and-provider-policy.md)). It holds every factory
-run, every revision of each run, and the journal of remote effects (push and
-draft PR). This runbook does not assume that a VPS backup exists already.
+run, every revision of each run, and the journal of remote effects (push, draft PR,
+and the delete of an earlier attempt's branch). This runbook does not assume that a VPS backup exists already.
 
 Set `FACTORY_RUN_DB` to the database path. Do not set `FACTORY_RUN_STORE` too.
 
@@ -110,7 +110,14 @@ A run can hold more than one attempt: `npm run factory -- runs retry <run-id>`
 starts the next attempt of a failed run ([ADR 0021](./adr/0021-factory-run-retry.md)), and each
 repair round of a policy with a `repair` block is one more attempt ([ADR 0024](./adr/0024-factory-repair-loop.md)).
 Its effects carry `runAttempt`, so the push and draft PR of each attempt have
-their own journal entries. The command writes the journal only; the issue mirror
+their own journal entries. After publication, a `delete-branch` entry records the
+delete of an earlier attempt's branch, with that attempt as its `runAttempt`
+([ADR 0037](./adr/0037-repair-cost-and-branch-cleanup.md)). Only a branch with a
+confirmed push of that attempt gets one: an attempt that failed its checks
+pushed nothing, and a branch that has a draft PR of the run is never deleted. A
+branch that the capability denies is skipped before any entry is written. An `uncertain` one
+whose branch has another commit stays `uncertain`: the run does not delete a
+branch that someone else moved. The command writes the journal only; the issue mirror
 shows the new attempt after the worker's next save.
 
 Keep encrypted backups for as long as your policy requires, for example 30 days

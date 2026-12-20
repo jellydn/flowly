@@ -14,7 +14,12 @@ import {
 import type { FactoryStage } from './capabilities.ts';
 import type { FactoryEventLog, FactoryUsage } from './events.ts';
 import type { FactoryExecutor } from './execution.ts';
-import { validCostUsd, type FactoryImplementer, type FactoryVerifier } from './implementation.ts';
+import {
+  validCostUsd,
+  validTokens,
+  type FactoryImplementer,
+  type FactoryVerifier,
+} from './implementation.ts';
 import type { FactoryRunStore } from './store.ts';
 import type { FactoryTask } from './types.ts';
 
@@ -84,8 +89,9 @@ export function meterModelCall(
 
 /**
  * Record executor time of each implementation attempt, also of a repair round
- * (ADR 0024). The cost is `reported` when the implementer reports it through
- * `reportUsage`; the Flue subprocess reports none, so its cost is unknown.
+ * (ADR 0024). Tokens and cost are `reported` when the implementer reports
+ * them through `reportUsage` (ADR 0037); a report without a valid value makes
+ * that value unknown for the whole attempt.
  */
 export function meterImplementer(
   implementer: FactoryImplementer,
@@ -93,8 +99,9 @@ export function meterImplementer(
 ): FactoryImplementer {
   return {
     implement: (input) => {
-      // null: a report was negative or not finite, so the cost is unknown.
+      // null: a report had no valid value, so the attempt's value is unknown.
       let costUsd: number | null | undefined;
+      let tokens: { input: number; output: number } | null | undefined;
       return measure(
         options,
         'implementer',
@@ -105,22 +112,37 @@ export function meterImplementer(
               if (costUsd !== null) {
                 costUsd = validCostUsd(usage.costUsd) ? (costUsd ?? 0) + usage.costUsd : null;
               }
+              if (tokens !== null) {
+                tokens =
+                  validTokens(usage.inputTokens) && validTokens(usage.outputTokens)
+                    ? {
+                        input: (tokens?.input ?? 0) + usage.inputTokens,
+                        output: (tokens?.output ?? 0) + usage.outputTokens,
+                      }
+                    : null;
+              }
               input.reportUsage?.(usage);
             },
           }),
-        (_result, durationMs) => ({
-          usage:
-            typeof costUsd !== 'number'
-              ? { model: options.model, costSource: 'unknown', unknown: ['tokens', 'cost'] }
-              : {
-                  model: options.model,
-                  cost: costUsd,
-                  costSource: 'reported',
-                  unknown: ['tokens'],
-                },
-          compute: { executor: options.executor, durationMs },
-          ...(input.repair ? { repairRound: input.repair.round } : {}),
-        }),
+        (_result, durationMs) => {
+          const usage: FactoryUsage = { model: options.model, unknown: [] };
+          if (tokens) {
+            usage.inputTokens = tokens.input;
+            usage.outputTokens = tokens.output;
+          } else usage.unknown.push('tokens');
+          if (typeof costUsd === 'number') {
+            usage.cost = costUsd;
+            usage.costSource = 'reported';
+          } else {
+            usage.costSource = 'unknown';
+            usage.unknown.push('cost');
+          }
+          return {
+            usage,
+            compute: { executor: options.executor, durationMs },
+            ...(input.repair ? { repairRound: input.repair.round } : {}),
+          };
+        },
       );
     },
     abandon: implementer.abandon && ((runId) => implementer.abandon!(runId)),

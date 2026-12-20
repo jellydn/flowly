@@ -37,8 +37,12 @@ CLI and memory CLI. Worktrees, VPS intake and connected runners are not implemen
 Proposed [ADR 0014](../../docs/adr/0014-flowly-builds-flowly-milestone.md) sets the
 "Flowly builds Flowly" milestone: an issue goes through plan, implement, test, review,
 and a bounded repair loop to one draft PR, measured by task success, cost per accepted
-PR, interventions, issue-to-PR time, and post-merge defects. The repair loop and the
-metrics command are not implemented yet; the goal package is
+PR, interventions, issue-to-PR time, and post-merge defects. The repair loop
+([ADR 0024](../../docs/adr/0024-factory-repair-loop.md)) and the metrics command
+([ADR 0025](../../docs/adr/0025-factory-outcome-metrics.md)) exist; the Flue implementer
+reports its tokens and cost to the spend limit, and a published run deletes the branches
+of its earlier attempts through the effect journal
+([ADR 0037](../../docs/adr/0037-repair-cost-and-branch-cleanup.md)); the goal package is
 [`docs/goals/flowly-builds-flowly/`](../../docs/goals/flowly-builds-flowly/goal.md).
 
 [ADR 0012](../../docs/adr/0012-experimental-sprite-executor.md) records a rejected

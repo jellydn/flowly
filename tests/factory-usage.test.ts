@@ -191,8 +191,8 @@ describe('factory usage events', () => {
     const { sink, now, usageEvents } = await setup();
     const implementer: FactoryImplementer = {
       async implement(input) {
-        input.reportUsage?.({ costUsd: 0.25 });
-        input.reportUsage?.({ costUsd: 0.5 });
+        input.reportUsage?.({ costUsd: 0.25, inputTokens: 1000, outputTokens: 200 });
+        input.reportUsage?.({ costUsd: 0.5, inputTokens: 500, outputTokens: 100 });
       },
     };
     const spent: number[] = [];
@@ -206,7 +206,7 @@ describe('factory usage events', () => {
       plan: {} as ImplementationPlan,
       workspace: { id: 'w', path: '/tmp/w', branch: 'factory/242', baseRef: 'origin/main' },
       repair: { round: 2, reason: 'review', findings: ['Fix it.'], failedChecks: [] },
-      reportUsage: (usage) => spent.push(usage.costUsd),
+      reportUsage: (usage) => spent.push(usage.costUsd!),
     });
 
     const [event] = await usageEvents();
@@ -214,9 +214,11 @@ describe('factory usage events', () => {
     assert.equal(event?.metadata.repairRound, 2);
     assert.deepEqual(event?.metadata.usage, {
       model: 'openai/gpt-x',
+      inputTokens: 1500,
+      outputTokens: 300,
       cost: 0.75,
       costSource: 'reported',
-      unknown: ['tokens'],
+      unknown: [],
     });
   });
 

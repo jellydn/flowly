@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { withCandidateCopy } from './candidate-copy.ts';
 import type { FactoryImplementer, FactoryImplementerInput } from './implementation.ts';
@@ -70,8 +73,55 @@ export function implementerEnvironment(
   return env;
 }
 
-export function runFlueImplementer(model: string): ImplementerRunner {
-  return async ({ task, plan, workspace, repositoryInstincts, repair }, extraEnv = {}) => {
+/** Runs `flue` with these arguments and this exact environment. */
+export type FlueProcess = (args: string[], env: Record<string, string>) => Promise<void>;
+
+const runFlueProcess: FlueProcess = async (args, env) => {
+  await execFileAsync(process.execPath, ['./node_modules/@flue/cli/bin/flue.mjs', ...args], {
+    cwd: process.cwd(),
+    env,
+    encoding: 'utf8',
+    maxBuffer: 10 * 1024 * 1024,
+    timeout: 20 * 60_000,
+  });
+};
+
+/**
+ * Pass each usage line of the implementer process to `report`. A line that
+ * does not parse is reported without values, so the attempt's cost becomes
+ * unknown; a missing file reports nothing, which is also unknown.
+ */
+async function reportImplementerUsage(
+  usagePath: string,
+  report: FactoryImplementerInput['reportUsage'],
+): Promise<void> {
+  if (!report) return;
+  const text = await readFile(usagePath, 'utf8').catch(() => '');
+  for (const line of text.split('\n').filter(Boolean)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      parsed = undefined;
+    }
+    const fields = (parsed ?? {}) as Record<string, unknown>;
+    const number = (value: unknown) => (typeof value === 'number' ? value : undefined);
+    report({
+      costUsd: number(fields.costUsd),
+      inputTokens: number(fields.inputTokens),
+      outputTokens: number(fields.outputTokens),
+    });
+  }
+}
+
+export function runFlueImplementer(
+  model: string,
+  runFlue: FlueProcess = runFlueProcess,
+): ImplementerRunner {
+  return async (
+    { task, plan, workspace, repositoryInstincts, repair, reportUsage },
+    extraEnv = {},
+  ) => {
     const prompt = [
       `Implement GitHub issue #${task.issueNumber}: ${task.title}`,
       '',
@@ -101,30 +151,32 @@ export function runFlueImplementer(model: string): ImplementerRunner {
           ]
         : []),
     ].join('\n');
-    await execFileAsync(
-      process.execPath,
-      [
-        './node_modules/@flue/cli/bin/flue.mjs',
-        'run',
-        'agents/factory-implementer.ts',
-        // Flue loads the project `.env` by default; an empty file keeps its secrets out.
-        '--env',
-        '/dev/null',
-        '--message',
-        prompt,
-      ],
-      {
-        cwd: process.cwd(),
-        env: {
+    // The agent writes its usage here, outside the clone the model can edit.
+    const usageDirectory = await mkdtemp(path.join(tmpdir(), 'flowly-implementer-usage-'));
+    const usagePath = path.join(usageDirectory, 'usage.jsonl');
+    try {
+      await runFlue(
+        [
+          'run',
+          'agents/factory-implementer.ts',
+          // Flue loads the project `.env` by default; an empty file keeps its secrets out.
+          '--env',
+          '/dev/null',
+          '--message',
+          prompt,
+        ],
+        {
           ...implementerEnvironment(model),
           FACTORY_WORKSPACE_PATH: workspace.path,
           FACTORY_IMPLEMENTER_MODEL: model,
           ...extraEnv,
+          FACTORY_USAGE_PATH: usagePath,
         },
-        encoding: 'utf8',
-        maxBuffer: 10 * 1024 * 1024,
-        timeout: 20 * 60_000,
-      },
-    );
+      );
+    } finally {
+      // A failed run keeps the usage it reported before it failed.
+      await reportImplementerUsage(usagePath, reportUsage);
+      await rm(usageDirectory, { recursive: true, force: true });
+    }
   };
 }

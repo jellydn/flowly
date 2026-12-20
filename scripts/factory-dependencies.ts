@@ -138,6 +138,8 @@ export async function createFactoryDependencies(
     publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(options.client), {
       baseBranch: options.baseBranch,
     }),
+    // Only this executor pushes, so only it has earlier branches to delete (ADR 0037).
+    branches: gitAdapter,
   });
 
   return { model, git, stages, localExecutor };
