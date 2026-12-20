@@ -13,7 +13,7 @@ export const CAMPAIGN_USAGE =
 
 export type CampaignCommandDependencies = {
   store: MigrationCampaignStore;
-  /** The checkout that `create` lists to build the inventory; its origin must be the manifest's repository. */
+  /** The checkout that `create` lists and `run` clones; its origin must be the manifest's repository. */
   repositoryPath: string;
   /** Called by `run` only after the stored plan is approved. */
   createBatchExecutor(campaign: MigrationCampaign): Promise<MigrationBatchExecutor>;
@@ -80,6 +80,7 @@ export async function runCampaignCommand(
         `Campaign ${planned.id} is not approved. Review it, then run: ${approveCommand(planned)}`,
       );
     }
+    await assertCheckoutOfRepository(dependencies.repositoryPath, planned.manifest.repository);
     // A finished campaign has nothing to run, so a re-run needs no credentials and has no side effects.
     const finished = planned.state === 'completed' || planned.state === 'completed-with-failures';
     const campaign = finished

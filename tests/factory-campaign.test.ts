@@ -422,24 +422,40 @@ describe('migration campaign command', () => {
     }
   });
 
-  test('create refuses a checkout of another repository before it plans anything', async () => {
-    const root = await createSampleCheckout('git@github.com:someone/other.git');
+  test('create and run refuse a checkout of another repository before they plan or run', async () => {
+    const target = await createSampleCheckout();
+    const other = await createSampleCheckout('git@github.com:someone/other.git');
     const directory = await mkdtemp(path.join(tmpdir(), 'flowly-campaign-checkout-'));
     try {
       const store = new FileMigrationCampaignStore(path.join(directory, 'campaigns'));
       const manifestPath = await writeManifest(directory);
-      await assert.rejects(
-        () =>
-          runCampaignCommand(['create', manifestPath], {
-            store,
-            repositoryPath: root,
-            createBatchExecutor: () => assert.fail('create builds no executor'),
-          }),
-        /not a checkout of jellydn\/flowly: .* points to github\.com\/someone\/other/,
-      );
+      const command = (repositoryPath: string, ...args: string[]) =>
+        runCampaignCommand(args, {
+          store,
+          repositoryPath,
+          createBatchExecutor: () => assert.fail('a wrong checkout builds no executor'),
+        });
+      const wrongCheckout =
+        /not a checkout of jellydn\/flowly: .* points to github\.com\/someone\/other/;
+
+      await assert.rejects(() => command(other, 'create', manifestPath), wrongCheckout);
       assert.equal(await store.load(manifest.id), null);
+
+      const plan = JSON.parse((await command(target, 'create', manifestPath)).output);
+      await command(
+        target,
+        'approve',
+        manifest.id,
+        '--digest',
+        plan.planDigest,
+        '--by',
+        'operator',
+      );
+      await assert.rejects(() => command(other, 'run', manifest.id), wrongCheckout);
+      assert.equal((await store.load(manifest.id))?.state, 'approved');
     } finally {
-      await removeRepo(root);
+      await removeRepo(target);
+      await removeRepo(other);
       await rm(directory, { force: true, recursive: true });
     }
   });
