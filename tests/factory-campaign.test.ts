@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import { promisify } from 'node:util';
 import {
   approveMigrationCampaign,
   buildMigrationCampaignPlan,
   createMigrationCampaign,
   matchesPath,
 } from '../factory/campaign.ts';
+import { runCampaignCommand } from '../factory/campaign-command.ts';
 import {
   campaignTask,
   createFactoryMigrationBatchExecutor,
@@ -322,116 +325,7 @@ describe('migration campaign approval and execution', () => {
     await store.createOrGet(planned);
     await approveMigrationCampaign(store, planned.id, planned.planDigest, 'operator');
     const calls: string[] = [];
-    const executor = createFactoryMigrationBatchExecutor(store, {
-      classifier: {
-        async classify() {
-          calls.push('classify');
-          return {
-            actionable: true,
-            type: 'refactor',
-            priority: 'medium',
-            complexity: 'small',
-            missingInformation: [],
-          };
-        },
-      },
-      planner: {
-        async plan() {
-          calls.push('plan');
-          return {
-            summary: 'Migrate one file.',
-            steps: ['Update the API.'],
-            acceptanceCriteria: [{ description: 'The API is migrated.' }],
-            verificationCommands: ['wrong command'],
-          };
-        },
-      },
-      progress: { async publish() {} },
-      git: {
-        async createWorkspace(id, branch) {
-          calls.push('workspace');
-          return { id, branch, baseRef: 'origin/main', path: '/workspace' };
-        },
-        async commit() {
-          calls.push('commit');
-          return {
-            commitSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-            changedFiles: ['src/only.ts'],
-          };
-        },
-        async push() {
-          calls.push('push');
-        },
-        async isPristine() {
-          return true;
-        },
-        async remoteBranchSha() {
-          return null;
-        },
-      },
-      implementer: {
-        async implement({ plan }) {
-          calls.push(`implement:${plan.relevantFiles?.join(',')}`);
-        },
-      },
-      verifier: {
-        async run(commands) {
-          calls.push(`verify:${commands.join(',')}`);
-          return commands.map((command) => ({
-            command,
-            exitCode: 0,
-            stdout: '',
-            stderr: '',
-            durationMs: 1,
-            timedOut: false,
-          }));
-        },
-      },
-      reviewer: {
-        async review() {
-          calls.push('review');
-          return { summary: 'Ready.', verdict: 'COMMENT', findings: [] };
-        },
-      },
-      publisher: new FactoryDraftPrPublisher({
-        owner: 'jellydn',
-        repo: 'flowly',
-        async findPullRequestsByHead() {
-          return [];
-        },
-        async createDraftPullRequest(input) {
-          calls.push('publish-draft');
-          return {
-            number: 401,
-            htmlUrl: 'https://github.com/jellydn/flowly/pull/401',
-            draft: true,
-            state: 'open',
-            head: input.head,
-            base: input.base,
-          };
-        },
-      }),
-      readDiff: async () => '+migrated',
-      judgmentsFrom: (evidence) =>
-        evidence.acceptanceCriteria.map((criterion) => ({
-          description: criterion.description,
-          satisfied: true,
-          evidence: 'Present in diff.',
-        })),
-      autonomyPolicy: {
-        version: 'campaign-test-v1',
-        promotionEnabled: false,
-        defaultLevel: 'publish-draft-pr',
-        maximumLevel: 'publish-draft-pr',
-        minimumSamples: { implementAndVerify: 1, publishDraftPr: 1 },
-        promotionThresholds: {
-          verificationSuccessRate: 1,
-          reviewReadyRate: 1,
-          publicationSuccessRate: 1,
-        },
-        demotions: {},
-      },
-    });
+    const executor = createFactoryMigrationBatchExecutor(store, fakeFactoryDependencies(calls));
 
     const result = await runMigrationCampaign(store, planned.id, executor);
     assert.equal(result.state, 'completed', JSON.stringify(result.batches, null, 2));
@@ -454,6 +348,238 @@ describe('migration campaign approval and execution', () => {
     );
   });
 });
+
+describe('migration campaign command', () => {
+  test('creates, approves, runs, and inspects a campaign inside its approval and batch bounds', async () => {
+    const root = await createSampleRepo();
+    const directory = await mkdtemp(path.join(tmpdir(), 'flowly-campaign-command-'));
+    try {
+      const manifestPath = await writeManifest(directory);
+      const store = new FileMigrationCampaignStore(path.join(directory, 'campaigns'));
+      const calls: string[] = [];
+      let executors = 0;
+      const command = (...args: string[]) =>
+        runCampaignCommand(args, {
+          store,
+          repositoryPath: root,
+          async createBatchExecutor() {
+            executors += 1;
+            return createFactoryMigrationBatchExecutor(store, fakeFactoryDependencies(calls));
+          },
+        });
+
+      const created = await command('create', manifestPath);
+      const plan = JSON.parse(created.output);
+      assert.equal(plan.state, 'planned');
+      assert.ok(plan.batches.length > 1);
+      assert.ok(plan.batches.every((batch: { files: string[] }) => batch.files.length <= 2));
+      assert.match(created.next ?? '', new RegExp(`--digest ${plan.planDigest} --by`));
+
+      await assert.rejects(() => command('run', manifest.id), /not approved/);
+      await assert.rejects(
+        () => command('approve', manifest.id, '--digest', 'f'.repeat(64), '--by', 'operator'),
+        /digest changed/,
+      );
+      await assert.rejects(
+        () => command('approve', manifest.id, '--digest', plan.planDigest),
+        /--by/,
+      );
+      assert.equal(executors, 0);
+      assert.equal(JSON.parse((await command('inspect', manifest.id)).output).state, 'planned');
+
+      const approved = await command(
+        'approve',
+        manifest.id,
+        '--digest',
+        plan.planDigest,
+        '--by',
+        'operator',
+      );
+      assert.equal(JSON.parse(approved.output).approvedBy, 'operator');
+      const run = await command('run', manifest.id);
+      assert.equal(run.ok, true, run.output);
+      assert.equal((await command('run', manifest.id)).ok, true);
+      assert.equal(executors, 1, 'a finished campaign builds no factory dependencies');
+
+      const inspected = JSON.parse((await command('inspect', manifest.id)).output);
+      assert.equal(inspected.state, 'completed');
+      assert.deepEqual(
+        calls.filter((call) => call.startsWith('implement:')),
+        plan.batches.map((batch: { files: string[] }) => `implement:${batch.files.join(',')}`),
+      );
+      assert.equal(
+        new Set(inspected.batches.map((batch: { prNumber: number }) => batch.prNumber)).size,
+        plan.batches.length,
+      );
+      assert.equal(calls.filter((call) => call === 'publish-draft').length, plan.batches.length);
+      assert.equal(
+        calls.some((call) => /merge|approve|deploy/.test(call)),
+        false,
+      );
+    } finally {
+      await removeRepo(root);
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
+  test('npm run campaign stores the plan and refuses to run it before approval', async () => {
+    const root = await createSampleRepo();
+    const directory = await mkdtemp(path.join(tmpdir(), 'flowly-campaign-cli-'));
+    try {
+      const manifestPath = await writeManifest(directory);
+      const env = {
+        PATH: process.env.PATH,
+        FACTORY_CAMPAIGN_STORE: path.join(directory, 'campaigns'),
+        REPOSITORY_PATH: root,
+      };
+      const created = await campaignCli(['create', manifestPath], env);
+      assert.equal(JSON.parse(created.stdout).id, manifest.id);
+      assert.match(created.stderr, /npm run campaign -- approve typescript-api-migration --digest/);
+
+      await assert.rejects(
+        () => campaignCli(['run', manifest.id], env),
+        (error: { code: number; stderr: string }) =>
+          error.code === 1 && /is not approved/.test(error.stderr),
+      );
+      const inspected = await campaignCli(['inspect', manifest.id], env);
+      assert.equal(JSON.parse(inspected.stdout).state, 'planned');
+    } finally {
+      await removeRepo(root);
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+});
+
+async function writeManifest(directory: string): Promise<string> {
+  const manifestPath = path.join(directory, 'manifest.json');
+  await writeFile(
+    manifestPath,
+    JSON.stringify({ ...manifest, maxFilesPerBatch: 2, orderingDependencies: [] }),
+  );
+  return manifestPath;
+}
+
+function campaignCli(args: string[], env: NodeJS.ProcessEnv) {
+  const script = path.join(import.meta.dirname, '..', 'scripts', 'campaign.ts');
+  return promisify(execFile)(process.execPath, ['--import', 'tsx', script, ...args], { env });
+}
+
+/** Deterministic factory stages: no model, Git, or GitHub calls. */
+function fakeFactoryDependencies(
+  calls: string[],
+): Parameters<typeof createFactoryMigrationBatchExecutor>[1] {
+  let nextPr = 401;
+  return {
+    classifier: {
+      async classify() {
+        calls.push('classify');
+        return {
+          actionable: true,
+          type: 'refactor',
+          priority: 'medium',
+          complexity: 'small',
+          missingInformation: [],
+        };
+      },
+    },
+    planner: {
+      async plan() {
+        calls.push('plan');
+        return {
+          summary: 'Migrate one file.',
+          steps: ['Update the API.'],
+          acceptanceCriteria: [{ description: 'The API is migrated.' }],
+          verificationCommands: ['wrong command'],
+        };
+      },
+    },
+    progress: { async publish() {} },
+    git: {
+      async createWorkspace(id, branch) {
+        calls.push('workspace');
+        return { id, branch, baseRef: 'origin/main', path: '/workspace' };
+      },
+      async commit() {
+        calls.push('commit');
+        return {
+          commitSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          changedFiles: ['src/only.ts'],
+        };
+      },
+      async push() {
+        calls.push('push');
+      },
+      async isPristine() {
+        return true;
+      },
+      async remoteBranchSha() {
+        return null;
+      },
+    },
+    implementer: {
+      async implement({ plan }) {
+        calls.push(`implement:${plan.relevantFiles?.join(',')}`);
+      },
+    },
+    verifier: {
+      async run(commands) {
+        calls.push(`verify:${commands.join(',')}`);
+        return commands.map((command) => ({
+          command,
+          exitCode: 0,
+          stdout: '',
+          stderr: '',
+          durationMs: 1,
+          timedOut: false,
+        }));
+      },
+    },
+    reviewer: {
+      async review() {
+        calls.push('review');
+        return { summary: 'Ready.', verdict: 'COMMENT', findings: [] };
+      },
+    },
+    publisher: new FactoryDraftPrPublisher({
+      owner: 'jellydn',
+      repo: 'flowly',
+      async findPullRequestsByHead() {
+        return [];
+      },
+      async createDraftPullRequest(input) {
+        calls.push('publish-draft');
+        return {
+          number: nextPr++,
+          htmlUrl: 'https://github.com/jellydn/flowly/pull/401',
+          draft: true,
+          state: 'open',
+          head: input.head,
+          base: input.base,
+        };
+      },
+    }),
+    readDiff: async () => '+migrated',
+    judgmentsFrom: (evidence) =>
+      evidence.acceptanceCriteria.map((criterion) => ({
+        description: criterion.description,
+        satisfied: true,
+        evidence: 'Present in diff.',
+      })),
+    autonomyPolicy: {
+      version: 'campaign-test-v1',
+      promotionEnabled: false,
+      defaultLevel: 'publish-draft-pr',
+      maximumLevel: 'publish-draft-pr',
+      minimumSamples: { implementAndVerify: 1, publishDraftPr: 1 },
+      promotionThresholds: {
+        verificationSuccessRate: 1,
+        reviewReadyRate: 1,
+        publicationSuccessRate: 1,
+      },
+      demotions: {},
+    },
+  };
+}
 
 async function campaignStore(): Promise<MemoryMigrationCampaignStore> {
   const store = new MemoryMigrationCampaignStore();

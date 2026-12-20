@@ -160,6 +160,14 @@ describe('renderFactoryPrBody', () => {
     assert.match(body, /factory\/orchestrator\.ts/);
     assert.match(body, /### Unresolved findings\n\n- none/);
   });
+
+  test('links a campaign batch to its issue without closing it', async () => {
+    const run = await reviewedRun();
+    run.task.campaign = { campaignId: 'api-migration', batchId: 'batch-002' };
+    const body = renderFactoryPrBody(run);
+    assert.match(body, /^Part of #94 \(migration campaign api-migration, batch-002\)$/m);
+    assert.doesNotMatch(body, /\b(close[sd]?|fix(e[sd])?|resolve[sd]?) #94/i);
+  });
 });
 
 async function reviewedRun(): Promise<FactoryRun> {

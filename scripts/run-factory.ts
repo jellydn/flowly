@@ -43,56 +43,28 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import process from 'node:process';
-import { createAgentFactoryImplementer, runFlueImplementer } from '../factory/agent-implementer.ts';
-import { createIssueCommentProgress } from '../factory/defaults.ts';
+import { runFlueImplementer } from '../factory/agent-implementer.ts';
 import {
   dispatchFactoryLabeledIssue,
   factoryTaskFromIssuesEvent,
   resolveFactoryBaseBranch,
 } from '../factory/dispatch.ts';
-import { FactoryGitAdapter } from '../factory/git.ts';
 import { StoredFactoryEventLog, workspaceEventsToLog } from '../factory/events.ts';
-import { FactoryWorkspaceManager } from '../factory/workspace-lifecycle.ts';
-import { FileFactoryWorkspaceStore } from '../factory/workspace-store.ts';
-import { FileCandidateArtifactStore } from '../factory/candidate-artifact.ts';
-import {
-  createModelFactoryClassifier,
-  createModelFactoryPlanner,
-  createModelFactoryReview,
-} from '../factory/model-adapters.ts';
-import { createFactoryModelCall } from '../factory/model.ts';
-import {
-  meterImplementer,
-  meterModelCall,
-  meterVerifier,
-  recordUsageInRun,
-} from '../factory/usage.ts';
+import { meterImplementer, meterVerifier, recordUsageInRun } from '../factory/usage.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
-import {
-  FactoryDraftPrPublisher,
-  createGitHubFactoryPullRequestClient,
-} from '../factory/publisher.ts';
 import { createGitHubFactoryRunStore, withGitHubRunMirror } from '../factory/run-state-store.ts';
 import { SqliteFactoryRunStore } from '../factory/sqlite-store.ts';
 import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
-import { createNativeFactoryVerifier, parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
+import { parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
 import { GitHubClient } from '../github/client.ts';
-import { createRepositoryReader } from '../tools/repository.ts';
-import { parseFactoryAutonomyPolicy } from '../factory/autonomy.ts';
-import { parseFactoryCapabilityPolicy } from '../factory/capabilities.ts';
-import type { FactoryManualConfirmation } from '../factory/types.ts';
-import { readPinnedCheckPolicy } from '../factory/trusted-checks.ts';
-import { createGitHubFactoryChecksClient } from '../factory/github-checks.ts';
-import { createRepositoryLearningFromEnv } from '../memory/config.ts';
 import { parseFactoryExecutor } from '../factory/execution.ts';
 import { parseSmolvmConfig } from '../factory/smolvm.ts';
 import {
   createSmolvmFactoryDependencies,
   type FactoryExecutorDependencies,
 } from '../factory/smolvm-factory.ts';
+import { createFactoryDependencies } from './factory-dependencies.ts';
 
 function fail(message: string): never {
   console.error(`[flowly-factory] ${message}`);
@@ -139,102 +111,35 @@ async function main(): Promise<void> {
   }
 
   const client = GitHubClient.fromEnv(process.env);
-  const repositoryPath = process.env.REPOSITORY_PATH ?? process.cwd();
-  const workspaceRoot =
-    process.env.FACTORY_WORKSPACE_ROOT ??
-    path.join(os.tmpdir(), 'flowly-factory', process.env.GITHUB_REPOSITORY!.replace('/', '-'));
-  const model =
-    process.env.FACTORY_MODEL ??
-    process.env.REPO_ASSISTANT_MODEL ??
-    'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free';
   const task = factoryTaskFromIssuesEvent(eventName, payload);
   const baseBranch = resolveFactoryBaseBranch(process.env, payload);
-  const baseRef = `origin/${baseBranch}`;
   const store = createFactoryRunStore(client, task.issueNumber, !smolvmConfig);
   const events = new StoredFactoryEventLog(store, task.repository);
   const sink = recordUsageInRun(store, events, task);
-  const modelCall = createFactoryModelCall(model, process.env);
-  const stageCall = (stage: 'classifier' | 'planner' | 'reviewer') =>
-    meterModelCall(modelCall, { stage, model, sink });
-  const repository = await createRepositoryReader(repositoryPath);
-  const review = createModelFactoryReview(stageCall('reviewer'));
-  const gitAdapter = new FactoryGitAdapter({
-    sourceRepository: repositoryPath,
-    workspaceRoot,
-    pushToken: process.env.GITHUB_TOKEN,
+  const factory = await createFactoryDependencies(process.env, {
+    client,
+    repository: process.env.GITHUB_REPOSITORY!,
+    baseBranch,
+    workspaceEvents: workspaceEventsToLog(events),
+    usageSink: sink,
   });
-  const git = new FactoryWorkspaceManager({
-    git: gitAdapter,
-    store: new FileFactoryWorkspaceStore(
-      process.env.FACTORY_WORKSPACE_STORE ?? path.join(workspaceRoot, '.lifecycle'),
-    ),
-    artifacts: new FileCandidateArtifactStore(
-      process.env.FACTORY_CANDIDATE_STORE ?? path.join(workspaceRoot, '.candidates'),
-    ),
-    workspaceRoot,
-    repositoryId: process.env.GITHUB_REPOSITORY!,
-    events: workspaceEventsToLog(events),
-  });
-  await git.collectGarbage();
-  const autonomyPolicy = process.env.FACTORY_AUTONOMY_POLICY
-    ? parseFactoryAutonomyPolicy(
-        JSON.parse(await readFile(process.env.FACTORY_AUTONOMY_POLICY, 'utf8')) as unknown,
-      )
-    : undefined;
-  const capabilityPolicy = process.env.FACTORY_CAPABILITY_POLICY
-    ? parseFactoryCapabilityPolicy(
-        JSON.parse(await readFile(process.env.FACTORY_CAPABILITY_POLICY, 'utf8')) as unknown,
-      )
-    : undefined;
-  const manualConfirmation = parseManualConfirmation(process.env.FACTORY_CONFIRM_BOUNDARY);
   const executorDependencies: FactoryExecutorDependencies = smolvmConfig
     ? await createSmolvmFactoryDependencies({
         config: smolvmConfig,
         store,
         repository: task.repository,
-        git,
-        runAgent: runFlueImplementer(model),
+        git: factory.git,
+        runAgent: runFlueImplementer(factory.model),
       })
-    : {
-        orchestrator: new FactoryOrchestrator(store),
-        progress: createIssueCommentProgress(client),
-        git,
-        implementer: createAgentFactoryImplementer(model),
-        verifier: createNativeFactoryVerifier(process.env),
-        learning: createRepositoryLearningFromEnv(process.env, client, repositoryPath),
-        publisher: new FactoryDraftPrPublisher(createGitHubFactoryPullRequestClient(client), {
-          baseBranch,
-        }),
-        // Only this executor pushes, so only it has earlier branches to delete (ADR 0037).
-        branches: gitAdapter,
-      };
+    : { orchestrator: new FactoryOrchestrator(store), ...factory.localExecutor() };
+  const { model } = factory;
 
   const run = await dispatchFactoryLabeledIssue(eventName, payload, {
     ...executorDependencies,
     implementer: meterImplementer(executorDependencies.implementer, { model, executor, sink }),
     verifier: meterVerifier(executorDependencies.verifier, { executor, sink }),
-    classifier: createModelFactoryClassifier(stageCall('classifier')),
-    planner: createModelFactoryPlanner(stageCall('planner'), repository),
-    reviewer: review.reviewer,
-    readDiff: async (current) => {
-      if (!current.branch || !current.implementation) {
-        throw new Error(`Factory run ${current.id} has no branch or implementation to diff.`);
-      }
-      return gitAdapter.readDiff({
-        id: current.implementation.workspaceId,
-        path: path.join(workspaceRoot, current.implementation.workspaceId),
-        branch: current.branch,
-        baseRef: current.implementation.baseRef ?? baseRef,
-      });
-    },
-    baseRef,
-    judgmentsFrom: review.judgmentsFrom,
-    checkPolicy: readPinnedCheckPolicy,
-    autonomyPolicy,
-    capabilityPolicy,
-    manualConfirmation,
+    ...factory.stages,
     runUrl: actionsRunUrl(),
-    githubChecks: { client: createGitHubFactoryChecksClient(client) },
   });
 
   console.error(`[flowly-factory] run ${run.id} ended in state ${run.state}`);
@@ -247,12 +152,6 @@ function actionsRunUrl(): string | undefined {
   const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
   if (!GITHUB_SERVER_URL || !GITHUB_RUN_ID) return undefined;
   return `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
-}
-
-function parseManualConfirmation(value: string | undefined): FactoryManualConfirmation | undefined {
-  if (value === undefined || value === '') return undefined;
-  if (value === 'implementation' || value === 'publication') return value;
-  throw new Error('FACTORY_CONFIRM_BOUNDARY must be implementation or publication.');
 }
 
 function createFactoryRunStore(
