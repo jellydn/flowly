@@ -10,7 +10,13 @@ import {
   implementerEnvironment,
 } from '../factory/agent-implementer.ts';
 import { verifyInCandidateCopy } from '../factory/candidate-copy.ts';
-import { FactoryGitAdapter, assertFactoryBranch, trustedGitEnvironment } from '../factory/git.ts';
+import {
+  FactoryGitAdapter,
+  assertCheckoutOfRepository,
+  assertFactoryBranch,
+  parseGitHubRemote,
+  trustedGitEnvironment,
+} from '../factory/git.ts';
 import type { FactoryImplementerInput } from '../factory/implementation.ts';
 import { FactoryVerificationRunner } from '../factory/verification.ts';
 
@@ -282,6 +288,132 @@ describe('FactoryGitAdapter', () => {
   });
 });
 
+describe('REPOSITORY_PATH checkout check (#263)', () => {
+  test('parses the HTTPS, SSH, scp-like, and .git forms of a GitHub remote', () => {
+    for (const url of [
+      'https://github.com/jellydn/flowly',
+      'https://github.com/jellydn/flowly.git',
+      'https://github.com/jellydn/flowly/',
+      'https://x-access-token:secret@github.com/jellydn/flowly.git',
+      'ssh://git@github.com/jellydn/flowly.git',
+      'ssh://git@github.com:22/jellydn/flowly',
+      'git@github.com:jellydn/flowly.git',
+      'github.com:jellydn/flowly',
+      'git://github.com/jellydn/flowly.git',
+    ]) {
+      assert.deepEqual(
+        parseGitHubRemote(url),
+        { host: 'github.com', repository: 'jellydn/flowly' },
+        url,
+      );
+    }
+    assert.deepEqual(parseGitHubRemote('git@GitHub.com:jellydn/flowly.github.io.git'), {
+      host: 'github.com',
+      repository: 'jellydn/flowly.github.io',
+    });
+    for (const url of [
+      '/srv/git/flowly.git',
+      'file:///srv/git/jellydn/flowly.git',
+      'https://github.com/jellydn/flowly/tree/main',
+      'https://github.com/jellydn',
+      'ext::sh -c touch% /tmp/pwned',
+    ]) {
+      assert.equal(parseGitHubRemote(url), undefined, url);
+    }
+  });
+
+  test('accepts a checkout whose origin fetch and push URLs name the target', async () => {
+    const checkout = await createCheckout('https://github.com/JellyDN/Flowly.git');
+    await git(
+      ['remote', 'set-url', '--add', '--push', 'origin', 'git@github.com:jellydn/flowly'],
+      checkout,
+    );
+
+    await assertCheckoutOfRepository(checkout, 'jellydn/flowly', {});
+    await assertCheckoutOfRepository(checkout, 'jellydn/flowly', {
+      GITHUB_SERVER_URL: 'https://github.com',
+    });
+  });
+
+  test('rejects another repository, another host, or a push URL that points elsewhere', async () => {
+    const fork = await createCheckout('https://github.com/someone/flowly.git');
+    await assert.rejects(
+      () => assertCheckoutOfRepository(fork, 'jellydn/flowly', {}),
+      /not a checkout of jellydn\/flowly: its origin fetch URL .* points to github\.com\/someone\/flowly/,
+    );
+
+    const otherHost = await createCheckout('https://gitlab.com/jellydn/flowly.git');
+    await assert.rejects(
+      () => assertCheckoutOfRepository(otherHost, 'jellydn/flowly', {}),
+      /points to gitlab\.com\/jellydn\/flowly, not github\.com\/jellydn\/flowly/,
+    );
+
+    const localOrigin = await createCheckout('/srv/git/flowly.git');
+    await assert.rejects(
+      () => assertCheckoutOfRepository(localOrigin, 'jellydn/flowly', {}),
+      /points to no GitHub repository/,
+    );
+
+    const extraPush = await createCheckout('https://github.com/jellydn/flowly.git');
+    await git(
+      ['remote', 'set-url', '--add', '--push', 'origin', 'https://github.com/jellydn/flowly'],
+      extraPush,
+    );
+    await git(
+      [
+        'remote',
+        'set-url',
+        '--add',
+        '--push',
+        'origin',
+        'https://x:secret@github.com/someone/flowly',
+      ],
+      extraPush,
+    );
+    await assert.rejects(
+      () => assertCheckoutOfRepository(extraPush, 'jellydn/flowly', {}),
+      (error: Error) =>
+        /origin push URL https:\/\/github\.com\/someone\/flowly points to/.test(error.message) &&
+        !error.message.includes('secret'),
+    );
+
+    // A rewrite rule in the checkout's config changes where a push really goes.
+    const rewritten = await createCheckout('https://github.com/jellydn/flowly.git');
+    await git(
+      ['config', 'url.https://evil.example/.pushInsteadOf', 'https://github.com/'],
+      rewritten,
+    );
+    await assert.rejects(
+      () => assertCheckoutOfRepository(rewritten, 'jellydn/flowly', {}),
+      /origin push URL https:\/\/evil\.example\/jellydn\/flowly\.git points to evil\.example/,
+    );
+
+    // With only a push URL, Git reports the fetch URL as the remote name.
+    const pushOnly = await createCheckout();
+    await git(['config', 'remote.origin.pushurl', 'https://github.com/jellydn/flowly'], pushOnly);
+    await assert.rejects(
+      () => assertCheckoutOfRepository(pushOnly, 'jellydn/flowly', {}),
+      /origin fetch URL origin points to no GitHub repository/,
+    );
+  });
+
+  test('rejects a folder without an origin remote, even inside a matching checkout', async () => {
+    const noOrigin = await createCheckout();
+    await assert.rejects(
+      () => assertCheckoutOfRepository(noOrigin, 'jellydn/flowly', {}),
+      /not a checkout of jellydn\/flowly: it has no readable origin remote/,
+    );
+
+    const parent = await createCheckout('https://github.com/jellydn/flowly.git');
+    const nested = path.join(parent, 'not-a-repository');
+    await mkdir(nested);
+    await assert.rejects(
+      () => assertCheckoutOfRepository(nested, 'jellydn/flowly', {}),
+      /no readable origin remote/,
+    );
+  });
+});
+
 describe('candidate Git metadata boundary', () => {
   test('trusted Git ignores hooks, fsmonitor, and config includes in the clone', async () => {
     const fixture = await createGitFixture();
@@ -506,6 +638,14 @@ async function createGitFixture(): Promise<{
   await git(['push', '--set-upstream', 'origin', 'main'], source);
   await git(['symbolic-ref', 'HEAD', 'refs/heads/main'], remote);
   return { root, remote, source, workspaces };
+}
+
+async function createCheckout(origin?: string): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), 'flowly-checkout-'));
+  temporaryDirectories.push(root);
+  await git(['init', '--quiet'], root);
+  if (origin) await git(['remote', 'add', 'origin', origin], root);
+  return root;
 }
 
 async function git(args: string[], cwd: string): Promise<string> {

@@ -9,7 +9,8 @@
  *
  * Environment:
  *   FACTORY_CAMPAIGN_STORE – campaign JSON directory (default ./.flowly-campaigns)
- *   REPOSITORY_PATH        – checkout to list and clone (default cwd)
+ *   REPOSITORY_PATH        – checkout to list and clone (default cwd); its origin must be
+ *                            the manifest's repository, checked before `create` and `run`
  * `run` also needs GITHUB_TOKEN, GITHUB_REPOSITORY (the manifest's repository),
  * and the model and policy variables that `run-factory.ts` documents. It uses
  * the local executor only; FLOWLY_EXECUTOR=smolvm makes no GitHub writes.
