@@ -6,6 +6,7 @@ import {
   summarizeCriteria,
   type CriterionEvidence,
 } from './criterion-evidence.ts';
+import type { GitHubCheckObservation } from './github-checks.ts';
 import type { FactoryRunStore } from './store.ts';
 import { factoryRunAttempt, sameFactoryEffect, type FactoryRun } from './types.ts';
 import type { FactoryWorkspaceEvent } from './workspace-lifecycle.ts';
@@ -752,7 +753,9 @@ function criteriaMetadata(run: FactoryRun): { criteria: CriterionEvidence[]; ver
 }
 
 /** The GitHub checks outcome (ADR 0029), which ends "time to PR" in metrics (ADR 0040). */
-function githubChecksMetadata(run: FactoryRun): { githubChecks?: string } {
+function githubChecksMetadata(run: FactoryRun): {
+  githubChecks?: GitHubCheckObservation['outcome'];
+} {
   const outcome = run.implementation?.githubChecks?.outcome;
   return outcome ? { githubChecks: outcome } : {};
 }

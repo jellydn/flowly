@@ -145,8 +145,8 @@ export function computeFactoryMetrics(input: FactoryMetricsInput): FactoryMetric
   const approvalWaits: number[] = [];
   let unknownTimes = 0;
   tasks.forEach((task, index) => {
-    if (task.prNumbers.length === 0) return;
-    const ready = humanReady(task);
+    if (task.draftAt === undefined) return;
+    const ready = humanReady(task, task.draftAt);
     if (ready === 'pending') pending.push(task.key);
     else if (ready === 'not-ready') notHumanReady.push(task.key);
     else if (task.admittedAt === undefined) unknownTimes += 1;
@@ -245,9 +245,12 @@ function groupTasks(events: FactoryRunEvent[]): Task[] {
  * When a task with a draft PR became ready for a human (ADR 0014, ADR 0040). A task
  * that observed GitHub checks is ready only at a `run.completed` after they passed.
  */
-function humanReady(task: Task): { at: number; end: TimeToPrEnd } | 'pending' | 'not-ready' {
+function humanReady(
+  task: Task,
+  draftAt: number,
+): { at: number; end: TimeToPrEnd } | 'pending' | 'not-ready' {
   if (task.checksPassedAt !== undefined) return { at: task.checksPassedAt, end: 'checks-passed' };
-  if (task.lastChecks === undefined) return { at: task.draftAt!, end: 'draft-published' };
+  if (task.lastChecks === undefined) return { at: draftAt, end: 'draft-published' };
   // The default Actions token starts no workflows, so `missing` says nothing about the change.
   return task.lastChecks === 'missing' ? 'pending' : 'not-ready';
 }
