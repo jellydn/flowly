@@ -3,15 +3,17 @@ import { parseArgs } from 'node:util';
 import { createRepositoryReader } from '../tools/repository.ts';
 import { approveMigrationCampaign, createMigrationCampaign } from './campaign.ts';
 import { runMigrationCampaign, type MigrationBatchExecutor } from './campaign-run.ts';
+import { parseMigrationCampaignManifest } from './campaign-schema.ts';
 import type { MigrationCampaignStore } from './campaign-store.ts';
 import type { MigrationCampaign } from './campaign-types.ts';
+import { assertCheckoutOfRepository } from './git.ts';
 
 export const CAMPAIGN_USAGE =
   'Usage: npm run campaign -- create <manifest.json> | approve <id> --digest <sha256> --by <name> | run <id> | inspect <id>';
 
 export type CampaignCommandDependencies = {
   store: MigrationCampaignStore;
-  /** The checkout that `create` lists to build the inventory. */
+  /** The checkout that `create` lists to build the inventory; its origin must be the manifest's repository. */
   repositoryPath: string;
   /** Called by `run` only after the stored plan is approved. */
   createBatchExecutor(campaign: MigrationCampaign): Promise<MigrationBatchExecutor>;
@@ -48,7 +50,10 @@ export async function runCampaignCommand(
   const { store } = dependencies;
 
   if (command === 'create') {
-    const manifest = JSON.parse(await readFile(target, 'utf8')) as unknown;
+    const manifest = parseMigrationCampaignManifest(
+      JSON.parse(await readFile(target, 'utf8')) as unknown,
+    );
+    await assertCheckoutOfRepository(dependencies.repositoryPath, manifest.repository);
     const repository = await createRepositoryReader(dependencies.repositoryPath);
     const { campaign, created } = await createMigrationCampaign(manifest, repository, store);
     return {
