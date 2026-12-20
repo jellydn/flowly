@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, realpath } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -347,6 +348,73 @@ export class FactoryGitAdapter {
     return head === commitSha && status.stdout === '';
   }
 
+  /**
+   * A Git bundle of `baseSha..candidateSha` on the workspace branch (ADR 0034).
+   * It carries only the commits a push would publish: no config, hooks, index,
+   * untracked or ignored files, and no other refs.
+   */
+  async bundleCandidate(
+    workspace: FactoryGitWorkspace,
+    baseSha: string,
+    candidateSha: string,
+  ): Promise<Buffer> {
+    assertCommitSha(baseSha);
+    assertCommitSha(candidateSha);
+    if (!(await this.isPristine(workspace, candidateSha))) {
+      throw new Error(`Factory workspace ${workspace.id} is not clean at ${candidateSha}.`);
+    }
+    return withTemporaryFile(async (file) => {
+      await this.execGit(
+        ['bundle', 'create', file, `refs/heads/${workspace.branch}`, `^${baseSha}`],
+        workspace.path,
+      );
+      return readFile(file);
+    });
+  }
+
+  /**
+   * Put a saved candidate on the workspace branch of a fresh clone at its base.
+   * The bundle must name exactly the candidate on the branch, and the result
+   * must be the candidate commit with a clean tree.
+   */
+  async applyCandidateBundle(
+    workspace: FactoryGitWorkspace,
+    bundle: Buffer,
+    candidate: { baseSha: string; candidateSha: string },
+  ): Promise<void> {
+    assertCommitSha(candidate.baseSha);
+    assertCommitSha(candidate.candidateSha);
+    if (!(await this.isPristine(workspace, candidate.baseSha))) {
+      throw new Error(`Factory workspace ${workspace.id} is not a clean clone at its base.`);
+    }
+    await withTemporaryFile(async (file) => {
+      await writeFile(file, bundle);
+      const ref = `refs/heads/${workspace.branch}`;
+      // `verify` fails when the clone lacks a prerequisite commit of the bundle.
+      await this.execGit(['bundle', 'verify', '--quiet', file], workspace.path);
+      const heads = (await this.execGit(['bundle', 'list-heads', file], workspace.path)).stdout
+        .trim()
+        .split('\n');
+      if (heads.length !== 1 || heads[0] !== `${candidate.candidateSha} ${ref}`) {
+        throw new Error(`Candidate bundle does not hold ${candidate.candidateSha} on ${ref}.`);
+      }
+      await this.execGit(
+        ['fetch', '--no-tags', '--no-write-fetch-head', file, ref],
+        workspace.path,
+      );
+      await this.execGit(
+        ['merge-base', '--is-ancestor', candidate.baseSha, candidate.candidateSha],
+        workspace.path,
+      );
+      await this.execGit(['reset', '--hard', candidate.candidateSha], workspace.path);
+    });
+    if (!(await this.isPristine(workspace, candidate.candidateSha))) {
+      throw new Error(
+        `Factory workspace ${workspace.id} did not restore ${candidate.candidateSha}.`,
+      );
+    }
+  }
+
   /** Unified diff of the factory branch against its base, for independent review. */
   async readDiff(workspace: FactoryGitWorkspace): Promise<string> {
     const sourceRepository = await realpath(this.options.sourceRepository);
@@ -427,6 +495,16 @@ function assertCommitSha(commitSha: string): void {
 function assertWorkspaceId(id: string): void {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id) || id.includes('..')) {
     throw new Error(`Invalid factory workspace id: ${id}`);
+  }
+}
+
+/** A file outside every workspace, so a bundle never enters a clone's tree. */
+async function withTemporaryFile<T>(work: (file: string) => Promise<T>): Promise<T> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'flowly-candidate-'));
+  try {
+    return await work(path.join(directory, 'candidate.bundle'));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 }
 

@@ -1,6 +1,6 @@
 # Flow: from a Sentry error to a verified draft PR
 
-[All flows](./README.md) · Status: **works with setup; you host the receiver** ([ADR 0033](../adr/0033-sentry-issue-intake.md))
+[All flows](./README.md) · Status: **works with setup; you host the receiver and the check timer** ([ADR 0033](../adr/0033-sentry-issue-intake.md), [ADR 0035](../adr/0035-post-deploy-error-check.md))
 
 The factory starts only from a labeled GitHub issue. A Sentry error reaches
 Flowly after it becomes a GitHub issue. Flowly's Sentry intake can write that
@@ -27,6 +27,8 @@ and [GitHub integration docs](https://docs.sentry.io/organization/integrations/s
 | 3   | In Sentry, create an internal integration with that webhook URL. Subscribe to **issue** webhooks. Add an issue alert rule for new and regressed issues whose action sends to the integration.                        | Rejects a delivery with a missing or wrong signature (401).                                                                                                                                                         |
 | 4   | Nothing.                                                                                                                                                                                                             | Creates or updates **one** GitHub issue per Sentry issue, labeled `sentry`: link, new or regressed, level, release, event count, seen times, exception, and the top five in-app frames. Reopens it on a regression. |
 | 5   | Write expected behavior and criteria below Flowly's section. Check that the exception text has no personal data. Add the `factory` label.                                                                            | Runs the [issues flow](./github-issues.md). Later Sentry deliveries rewrite only Flowly's section, so your text stays.                                                                                              |
+| 6   | Review and merge the draft PR, and deploy it your usual way.                                                                                                                                                         | Nothing. Flowly does not deploy.                                                                                                                                                                                    |
+| 7   | Run `npm run check-error-recovery` by hand or on a timer (see [After the fix deploys](#after-the-fix-deploys)).                                                                                                      | After the window ends, posts one comment on the issue: **stopped**, **still occurring**, or **unknown**.                                                                                                            |
 
 What the intake copies, and what it drops:
 
@@ -40,6 +42,36 @@ What the intake copies, and what it drops:
   `[ip]`. Other personal data inside a message, such as a name, can still get
   through, so step 5 asks you to check.
 - It adds the `sentry` label only, never `factory`, and it never starts a run.
+
+## After the fix deploys
+
+`npm run check-error-recovery [-- --issue <n>]` reads the linked Sentry issue
+after a factory PR for a `sentry` issue merges, and posts the result on that
+issue ([ADR 0035](../adr/0035-post-deploy-error-check.md)). It is read-only:
+it never reopens, reverts, or deploys. Its only write is one comment per
+merged PR, so a timer can run it often.
+
+| Setting                                | Default             | Meaning                                                              |
+| -------------------------------------- | ------------------- | -------------------------------------------------------------------- |
+| `SENTRY_AUTH_TOKEN`                    | required            | Sentry token with `event:read`.                                      |
+| `SENTRY_ORG`                           | required            | Sentry organization slug.                                            |
+| `SENTRY_ENVIRONMENT`                   | all environments    | Count only events from this environment, such as `production`.       |
+| `SENTRY_API_URL`                       | `https://sentry.io` | Sentry host, for a self-hosted or regional Sentry.                   |
+| `FLOWLY_RECOVERY_DEPLOY_DELAY_MINUTES` | `30`                | Your usual time from merge to deploy. The window starts after it.    |
+| `FLOWLY_RECOVERY_WINDOW_HOURS`         | `24`                | How long to watch for the error.                                     |
+| `GITHUB_TOKEN`, `GITHUB_REPOSITORY`    | required            | The repository with the issues; the token must write issue comments. |
+
+- **Stopped:** Sentry has no events for the issue in the window.
+- **Still occurring:** Sentry has one or more events in the window.
+- **Unknown:** the issue has no link from Flowly's intake (Path A issues),
+  the token has no access, Sentry does not know the issue, the request
+  failed, or the window is older than 30 days.
+
+Flowly does not know when you deploy. Set the delay to cover your slowest
+deploy, or events from the old code count as still occurring. Zero events can
+also come from sampling or filters, and a rare error can look stopped in one
+day. Run one check at a time: two runs that overlap can both post. Where the
+timer runs is not decided; ADR 0035 lists the options.
 
 ## Path A: a person creates the issue with Sentry's integration
 
@@ -90,12 +122,12 @@ after the plan. Reasons:
 
 ## What Flowly does not do for errors
 
-- **No hosted receiver.** Flowly ships the webhook route, not a deployment.
-  You run it (Path 0). Flowly has no Sentry API client.
+- **No hosted receiver or timer.** Flowly ships the webhook route and the
+  check command, not a deployment. You run them (Path 0).
 - **No reproduction against production data.** Checks run offline in a clone.
-- **No check after deploy** ([#232](https://github.com/jellydn/flowly/issues/232)). OpenAI's Performance Factory confirms that the
-  problem stopped after a fix ships. Flowly ends at the draft PR and does not
-  watch Sentry for the error to stop or come back.
+- **No deploy signal and no action on the result.** The check after deploy
+  starts its window a set delay after the merge, and only posts a comment. It
+  does not reopen the issue, revert, or deploy.
 - **No Sentry reference in the PR.** The PR body says `Closes #<issue>` only.
   The issue that Path 0 writes keeps the Sentry link. Add the Sentry short ID
   to the PR yourself if you use Sentry's "resolve via PR".

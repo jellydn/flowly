@@ -37,6 +37,10 @@ Actions keeps the comment store and the one-writer concurrency group
   can write the file can change run state.
 - Run one supervised worker. Other processes on the same host, such as
   `npm run factory -- runs …`, can open the file at the same time safely.
+- Put the candidate store (`FACTORY_CANDIDATE_STORE`) and the workspace records
+  (`FACTORY_WORKSPACE_STORE`) on the same persistent mount. When a clone is lost,
+  the next attempt restores its candidate from there before the checks run
+  ([ADR 0034](./adr/0034-candidate-restore-after-worker-loss.md)).
 
 ## Encrypted off-host backups
 

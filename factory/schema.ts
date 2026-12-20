@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { candidateArtifactSchema } from './candidate-artifact.ts';
 import { FACTORY_STAGES } from './capabilities.ts';
 import { factoryRunEventSchema } from './events.ts';
 import {
@@ -110,6 +111,7 @@ const implementationResultSchema = v.object({
       ),
     }),
   ),
+  artifact: v.optional(candidateArtifactSchema),
   costUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
   failedCheck: v.optional(failedCheckSchema),
   githubChecks: v.optional(

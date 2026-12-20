@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import path from 'node:path';
 import * as v from 'valibot';
 import { withFileLock } from '../workspace.ts';
+import { candidateArtifactSchema, type CandidateArtifact } from './candidate-artifact.ts';
 
 export const FACTORY_WORKSPACE_STATES = [
   'requested',
@@ -36,6 +37,8 @@ export type FactoryWorkspace = {
   cleanupAttempt?: number;
   /** Highest lease attempt (fencing token) that used this workspace. */
   fence?: number;
+  /** The saved candidate of this workspace (ADR 0034); GC removes it with the workspace. */
+  artifact?: CandidateArtifact;
 };
 
 export type FactoryWorkspaceStore = {
@@ -64,6 +67,7 @@ const workspaceSchema = v.object({
   retentionUntil: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
   cleanupAttempt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
   fence: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+  artifact: v.optional(candidateArtifactSchema),
 });
 
 export function parseFactoryWorkspace(value: unknown): FactoryWorkspace {

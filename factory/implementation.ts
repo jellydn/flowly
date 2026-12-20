@@ -8,6 +8,7 @@ import {
   bindGitMutator,
   bindVerifier,
 } from './capability-guard.ts';
+import { CandidateRestoreError, type CandidateArtifact } from './candidate-artifact.ts';
 import type { FactoryGitWorkspace } from './git.ts';
 import {
   FactoryAttemptLimitError,
@@ -16,7 +17,11 @@ import {
   FactoryLeaseLostError,
   type FactoryOrchestrator,
 } from './orchestrator.ts';
-import { FactoryWorkspaceFencedError, workspaceIdFor } from './workspace-lifecycle.ts';
+import {
+  FactoryWorkspaceBaseMovedError,
+  FactoryWorkspaceFencedError,
+  workspaceIdFor,
+} from './workspace-lifecycle.ts';
 import type {
   FactoryRepairRequest,
   FactoryRun,
@@ -86,6 +91,18 @@ export type FactoryGitMutator = {
   remoteBranchSha(workspace: FactoryGitWorkspace): Promise<string | null>;
   complete?(id: string, fence?: number): Promise<void>;
   fail?(id: string, fence?: number): Promise<void>;
+  /** Save the committed candidate for restore on another worker (ADR 0034). */
+  saveCandidate?(
+    workspace: FactoryGitWorkspace,
+    candidateSha: string,
+    fence?: number,
+  ): Promise<CandidateArtifact | undefined>;
+  /** Make the workspace hold the saved candidate, or fail closed. */
+  restoreCandidate?(
+    workspace: FactoryGitWorkspace,
+    artifact: CandidateArtifact,
+    fence?: number,
+  ): Promise<void>;
 };
 
 /** Removes remote branches of earlier attempts after publication (ADR 0037). */
@@ -257,10 +274,12 @@ async function implementAndVerify(
     workspace,
     dependencies.commitMessage ?? `Implement issue #${implementing.task.issueNumber}`,
   );
+  const artifact = await git.saveCandidate?.(workspace, commit.commitSha, owned.attempt);
   const verifying = await dependencies.orchestrator.recordImplementation(implementing.id, {
     workspaceId: workspace.id,
     baseRef: workspace.baseRef,
     ...(workspace.baseSha ? { baseSha: workspace.baseSha } : {}),
+    ...(artifact ? { artifact } : {}),
     commitSha: commit.commitSha,
     changedFiles: commit.changedFiles,
     commands: [],
@@ -329,12 +348,30 @@ async function resumeVerification(
   owned.attempt = verifying.implementationLease?.attempt;
   // Raises the workspace fence to this attempt, so an older attempt that
   // verified the same clone can no longer fail or complete it.
-  const workspace = await git.createWorkspace(
-    owned.id,
-    verifying.branch,
-    dependencies.baseRef,
-    owned.attempt,
-  );
+  let workspace: FactoryGitWorkspace;
+  try {
+    workspace = await git.createWorkspace(
+      owned.id,
+      verifying.branch,
+      dependencies.baseRef,
+      owned.attempt,
+    );
+  } catch (error) {
+    // A moved base never changes back, so fail the run and let `runs retry` start over.
+    if (!(error instanceof FactoryWorkspaceBaseMovedError)) throw error;
+    try {
+      await git.fail?.(owned.id, owned.attempt);
+    } catch (failError) {
+      // A newer attempt owns the workspace now, so it also owns the run.
+      if (failError instanceof FactoryWorkspaceFencedError) throw failError;
+    }
+    return dependencies.orchestrator.recordVerification(verifying.id, false, error.message);
+  }
+  const restoreFailure = await restoreRecordedCandidate(git, workspace, verifying, owned.attempt);
+  if (restoreFailure) {
+    await git.fail?.(workspace.id, owned.attempt);
+    return dependencies.orchestrator.recordVerification(verifying.id, false, restoreFailure);
+  }
   const policy = await (dependencies.checkPolicy ?? unpinnedCheckPolicy)(workspace);
   const dropped = missingMandatoryChecks(verifying.plan.verificationCommands, policy);
   if (dropped.length) {
@@ -410,6 +447,32 @@ async function resumeVerification(
     failure,
   );
   return result;
+}
+
+/**
+ * On another worker the recorded clone is gone and `createWorkspace` made a
+ * fresh one at the base. The checks must run on the recorded candidate, so it
+ * is restored from its artifact first. Returns why the candidate cannot be
+ * restored; the run then fails without running or pushing anything.
+ */
+async function restoreRecordedCandidate(
+  git: FactoryGitMutator,
+  workspace: FactoryGitWorkspace,
+  run: FactoryRun,
+  fence: number | undefined,
+): Promise<string | undefined> {
+  const { artifact, commitSha } = run.implementation!;
+  if (!artifact || !git.restoreCandidate) return undefined;
+  if (artifact.candidateSha !== commitSha) {
+    return `Candidate artifact ${artifact.digest} is for ${artifact.candidateSha}, not candidate ${commitSha}.`;
+  }
+  try {
+    await git.restoreCandidate(workspace, artifact, fence);
+    return undefined;
+  } catch (error) {
+    if (error instanceof CandidateRestoreError) return error.message;
+    throw error;
+  }
 }
 
 /**
