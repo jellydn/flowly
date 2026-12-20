@@ -34,7 +34,6 @@ export const FACTORY_RUN_EVENT_TYPES = [
   'workspace.activated',
   'workspace.suspended',
   'workspace.resumed',
-  'workspace.restored',
   'workspace.completed',
   'workspace.failed',
   'workspace.cancelled',

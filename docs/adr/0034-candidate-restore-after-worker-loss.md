@@ -31,7 +31,9 @@ candidate, so a second worker must get the exact candidate back or stop.
    and no implementer scratch, which never enters the clone
    (`factory/candidate-copy.ts`). The adapter refuses a clone that is not clean
    at the candidate. `FileCandidateArtifactStore` keeps one file per sha256 digest
-   and refuses a bundle over 16 MiB.
+   and refuses a bundle over 16 MiB. The workspace record gets the digest before the
+   bundle is written, so GC can remove a bundle even when the worker stops between
+   the two writes.
 2. **Record the identity in the run and the workspace.** `CandidateArtifact`
    holds the digest, size, repository, producing workspace, base ref, base SHA,
    and candidate SHA. The implementation result and the workspace record keep it.
@@ -68,7 +70,9 @@ A persistent worker, such as the supervised VPS worker of
 the workspace records, and the candidate store on its disk. When a clone is lost
 or a second worker process shares that disk, the next attempt restores the
 candidate. Put `FACTORY_CANDIDATE_STORE` and `FACTORY_WORKSPACE_STORE` on the
-same persistent mount: GC decides what to keep from the workspace records.
+same persistent mount: GC decides what to keep from the workspace records. The
+workers can use different clone roots; a reused record takes the new clone path.
+A moved base fails the run, so `runs retry` can start a new attempt.
 
 An ephemeral worker, such as a GitHub Actions job, loses its temporary directory
 with the runner, and no artifact transport between jobs is wired. A later job
@@ -92,3 +96,7 @@ recovery until such a transport is wired and tested.
   operator retries the run, which implements again on the new base.
 - The candidate store must be on storage that every recovering worker can read,
   and that the workspace records describe.
+- GC follows the workspace retention, not the run state. If a worker stops after
+  it marks the workspace completed or failed but before the run leaves
+  `verifying`, and the retention ends first, the next attempt finds no bundle
+  and fails the run closed. The clone had the same window before this change.

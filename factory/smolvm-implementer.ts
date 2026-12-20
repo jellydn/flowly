@@ -49,6 +49,8 @@ export function stopBeforePush(git: FactoryGitMutator): FactoryGitMutator {
     remoteBranchSha: async () => null,
     complete: git.complete ? (id, fence) => git.complete!(id, fence) : undefined,
     fail: git.fail ? (id, fence) => git.fail!(id, fence) : undefined,
+    saveCandidate: git.saveCandidate?.bind(git),
+    restoreCandidate: git.restoreCandidate?.bind(git),
     async push(workspace, commitSha) {
       throw new Error(
         `FLOWLY_EXECUTOR=smolvm stops before push: commit ${commitSha} on ${workspace.branch} passed verification but was not pushed.`,

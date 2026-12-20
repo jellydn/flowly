@@ -17,7 +17,11 @@ import {
   FactoryLeaseLostError,
   type FactoryOrchestrator,
 } from './orchestrator.ts';
-import { FactoryWorkspaceFencedError, workspaceIdFor } from './workspace-lifecycle.ts';
+import {
+  FactoryWorkspaceBaseMovedError,
+  FactoryWorkspaceFencedError,
+  workspaceIdFor,
+} from './workspace-lifecycle.ts';
 import type {
   FactoryRepairRequest,
   FactoryRun,
@@ -326,12 +330,20 @@ async function resumeVerification(
   owned.attempt = verifying.implementationLease?.attempt;
   // Raises the workspace fence to this attempt, so an older attempt that
   // verified the same clone can no longer fail or complete it.
-  const workspace = await git.createWorkspace(
-    owned.id,
-    verifying.branch,
-    dependencies.baseRef,
-    owned.attempt,
-  );
+  let workspace: FactoryGitWorkspace;
+  try {
+    workspace = await git.createWorkspace(
+      owned.id,
+      verifying.branch,
+      dependencies.baseRef,
+      owned.attempt,
+    );
+  } catch (error) {
+    // A moved base never changes back, so fail the run and let `runs retry` start over.
+    if (!(error instanceof FactoryWorkspaceBaseMovedError)) throw error;
+    await markWorkspaceFailed(git, owned.id, owned.attempt);
+    return dependencies.orchestrator.recordVerification(verifying.id, false, error.message);
+  }
   const restoreFailure = await restoreRecordedCandidate(git, workspace, verifying, owned.attempt);
   if (restoreFailure) {
     await git.fail?.(workspace.id, owned.attempt);

@@ -1,6 +1,7 @@
 import { realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  candidateDigest,
   CandidateRestoreError,
   type CandidateArtifact,
   type CandidateArtifactStore,
@@ -53,7 +54,6 @@ export type FactoryWorkspaceEventType =
   | 'workspace.activated'
   | 'workspace.suspended'
   | 'workspace.resumed'
-  | 'workspace.restored'
   | 'workspace.completed'
   | 'workspace.failed'
   | 'workspace.cancelled'
@@ -105,6 +105,14 @@ export class FactoryWorkspaceFencedError extends Error {
   constructor(id: string, fence: number, current: number) {
     super(`Factory workspace ${id} is fenced at attempt ${current}; attempt ${fence} is stale.`);
     this.name = 'FactoryWorkspaceFencedError';
+  }
+}
+
+/** The base ref of a recorded workspace no longer resolves to its recorded base SHA. */
+export class FactoryWorkspaceBaseMovedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FactoryWorkspaceBaseMovedError';
   }
 }
 
@@ -198,7 +206,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     await this.assertUsable(workspace, current);
     const bundle = await this.git.bundleCandidate(workspace, current.baseSha, candidateSha);
     const artifact: CandidateArtifact = {
-      digest: await this.artifacts.put(bundle),
+      digest: candidateDigest(bundle),
       sizeBytes: bundle.length,
       repositoryId: this.repositoryId,
       workspaceId: current.id,
@@ -211,6 +219,8 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       headSha: candidateSha,
       artifact,
     }));
+    // Recorded first, so GC knows the bundle even when this process stops here.
+    await this.artifacts.put(bundle);
     return artifact;
   }
 
@@ -259,7 +269,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       artifact,
     }));
     await this.emit(
-      'workspace.restored',
+      'workspace.resumed',
       restored,
       `Candidate ${artifact.candidateSha} restored from ${artifact.digest}.`,
     );
@@ -406,6 +416,8 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
         // A fence raised meanwhile makes it conflict, and the retry checks again.
         const next = await this.save({
           ...existing,
+          // Another worker that shares the records clones under its own root.
+          path: gitWorkspace.path,
           state: 'active',
           lastUsedAt: this.now(),
           fence: raisedFence(existing, input.fence),
@@ -649,7 +661,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     if (!record.baseSha) return;
     const sha = await this.git.resolveSha?.(gitWorkspace, record.baseRef);
     if (sha && sha !== record.baseSha) {
-      throw new Error(
+      throw new FactoryWorkspaceBaseMovedError(
         `Factory workspace ${record.id} base moved from ${record.baseSha} to ${sha}; refusing silent rehydrate.`,
       );
     }

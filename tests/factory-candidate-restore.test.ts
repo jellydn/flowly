@@ -85,6 +85,59 @@ describe('candidate restore after worker loss (ADR 0034)', () => {
     );
   });
 
+  test('workers that share workspace records but not a clone root restore, or fail on a moved base', async () => {
+    for (const moveBase of [false, true]) {
+      const fixture = await createFixture();
+      const runs = new MemoryFactoryRunStore();
+      const records = new MemoryFactoryWorkspaceStore();
+      const { orchestrator, run } = await plannedRun(runs);
+      const first = worker(fixture, 'worker-1', records);
+      await assert.rejects(
+        runControlledImplementation(run, {
+          orchestrator,
+          git: first.manager,
+          implementer: {
+            implement: ({ workspace }) =>
+              writeFile(path.join(workspace.path, 'feature.txt'), 'candidate\n'),
+          },
+          verifier: {
+            run: async () => {
+              throw new Error('worker lost');
+            },
+          },
+        }),
+        /worker lost/,
+      );
+      await rm(first.root, { recursive: true, force: true });
+      if (moveBase) {
+        await writeFile(path.join(fixture.source, 'README.md'), '# Moved\n');
+        await git(['commit', '-am', 'move main'], fixture.source);
+      }
+
+      const result = await runControlledImplementation(await orchestrator.get(run.id), {
+        orchestrator: new FactoryOrchestrator(runs, {
+          now: () => Date.now() + IMPLEMENTATION_LEASE_MS,
+        }),
+        git: worker(fixture, 'worker-2', records).manager,
+        implementer: { implement: async () => assert.fail('no implementation') },
+        verifier: { run: async (commands) => commands.map((command) => passed(command)) },
+      });
+
+      if (moveBase) {
+        // Failed, not stuck in verifying, so `runs retry` can start the next attempt.
+        assert.equal(result.state, 'failed');
+        assert.match(result.failure ?? '', /base moved from/);
+        assert.equal(await remoteHas(fixture, result.branch!), false);
+      } else {
+        assert.equal(result.state, 'reviewing');
+        assert.equal(
+          await git(['rev-parse', `refs/heads/${result.branch}`], fixture.remote),
+          result.implementation?.commitSha,
+        );
+      }
+    }
+  });
+
   test('a corrupt artifact fails the run without running checks or pushing', async () => {
     const fixture = await createFixture();
     const runs = new MemoryFactoryRunStore();
@@ -235,12 +288,12 @@ async function createFixture(): Promise<Fixture> {
   return { root, remote, source, candidates: path.join(root, 'candidates') };
 }
 
-/** A worker with its own clone root and workspace records; only the artifact store is shared. */
-function worker(fixture: Fixture, name: string) {
+/** A worker with its own clone root; by default it also has its own workspace records. */
+function worker(fixture: Fixture, name: string, store = new MemoryFactoryWorkspaceStore()) {
   const root = path.join(fixture.root, name);
   const manager = new FactoryWorkspaceManager({
     git: new FactoryGitAdapter({ sourceRepository: fixture.source, workspaceRoot: root }),
-    store: new MemoryFactoryWorkspaceStore(),
+    store,
     artifacts: new FileCandidateArtifactStore(fixture.candidates),
     workspaceRoot: root,
     repositoryId: 'jellydn/flowly',
