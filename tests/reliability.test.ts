@@ -7,9 +7,11 @@ import {
   ExternalServiceError,
   InvalidToolResponseError,
   NotFoundError,
+  PermissionError,
   RateLimitError,
   TimeoutError,
 } from '../reliability/errors.ts';
+import { GitHubApiError, githubRetryAfterMs } from '../github/client.ts';
 import { createFailureInjector, noFailureInjection } from '../reliability/failure-injection.ts';
 import { executeWithFallback } from '../reliability/fallback.ts';
 import { createReliabilityLogger } from '../reliability/observability.ts';
@@ -132,6 +134,20 @@ describe('error classification', () => {
     assert.equal(classified.retryable, true);
   });
 
+  test('githubRetryAfterMs reads retry-after, else x-ratelimit-reset at zero remaining', () => {
+    const now = 1_000_000;
+    const delay = (headers: Record<string, string>) =>
+      githubRetryAfterMs(new Headers(headers), now);
+    assert.equal(delay({ 'retry-after': '90' }), 90_000);
+    assert.equal(delay({ 'retry-after': new Date(now + 5_000).toUTCString() }), 5_000);
+    // retry-after wins over the primary-limit reset.
+    assert.equal(delay({ 'retry-after': '2', 'x-ratelimit-remaining': '0' }), 2_000);
+    assert.equal(delay({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1060' }), 60_000);
+    assert.equal(delay({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '900' }), 0);
+    assert.equal(delay({ 'x-ratelimit-remaining': '1', 'x-ratelimit-reset': '1060' }), undefined);
+    assert.equal(delay({}), undefined);
+  });
+
   test('user messages never contain stack traces', () => {
     const errors = [
       new TimeoutError('at /internal/path.ts:42', 1000),
@@ -220,6 +236,42 @@ describe('runWithRetry', () => {
       /Authentication/i,
     );
     assert.equal(calls, 1);
+  });
+
+  test('a GitHub rate-limit 403 is retried, waits for retry-after within maxDelayMs', async () => {
+    const forbidden = (body: string, retryAfterMs?: number) =>
+      new GitHubApiError('GitHub API GET /x failed with 403', 403, body, retryAfterMs);
+    // The 403 body alone is the signal: GitHub's primary rate limit.
+    assert.equal(isTransient(forbidden('{"message":"API rate limit exceeded for x."}')), true);
+    assert.equal(classifyError(forbidden('', 0)).category, 'rate_limit');
+    const plain = classifyError(forbidden('{"message":"Resource not accessible by integration"}'));
+    assert.equal(plain.category, 'permission');
+    assert.equal(plain.retryable, false);
+
+    const run = async (error: Error) => {
+      const sleeps: number[] = [];
+      let calls = 0;
+      const result = await runWithRetry(
+        'github-read',
+        async () => {
+          calls += 1;
+          if (calls === 1) throw error;
+          return 'ok';
+        },
+        { ...fastRetry, initialDelayMs: 0, maxDelayMs: 1_000 },
+        noReliabilityLog(),
+        async (ms) => {
+          sleeps.push(ms);
+        },
+      ).catch((caught: unknown) => caught);
+      return { result, calls, sleeps };
+    };
+    assert.deepEqual(await run(forbidden('', 400)), { result: 'ok', calls: 2, sleeps: [400] });
+    // A server delay longer than maxDelayMs is cut to the bound.
+    assert.deepEqual(await run(forbidden('', 90_000)), { result: 'ok', calls: 2, sleeps: [1_000] });
+    const failed = await run(forbidden('{"message":"Must have admin rights"}'));
+    assert.equal(failed.calls, 1);
+    assert.ok(failed.result instanceof PermissionError);
   });
 
   test('NotFoundError is not retried', async () => {

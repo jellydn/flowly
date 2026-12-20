@@ -95,14 +95,42 @@ export type IssueComment = {
 export type IssueCommentResult = { id: number; html_url: string };
 
 export class GitHubApiError extends Error {
+  /**
+   * True only when GitHub says this 403 or 429 is a rate limit: a server
+   * delay header or a "rate limit" message. Other 403s are permission errors.
+   */
+  readonly rateLimited: boolean;
+
   constructor(
     message: string,
     readonly status: number,
     readonly responseBody: string,
+    /** The delay GitHub asked for, from `retry-after` or `x-ratelimit-reset`. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'GitHubApiError';
+    this.rateLimited =
+      (status === 403 || status === 429) &&
+      (retryAfterMs !== undefined || /rate limit/i.test(responseBody));
   }
+}
+
+/**
+ * The delay GitHub asks for: `retry-after` (secondary rate limit), else the
+ * time until `x-ratelimit-reset` when `x-ratelimit-remaining` is 0 (primary
+ * rate limit). Undefined when GitHub sends neither signal.
+ */
+export function githubRetryAfterMs(headers: Headers, now = Date.now()): number | undefined {
+  const retryAfter = headers.get('retry-after')?.trim();
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    const until = Number.isFinite(seconds) ? now + seconds * 1000 : Date.parse(retryAfter);
+    if (!Number.isNaN(until)) return Math.max(0, until - now);
+  }
+  if (headers.get('x-ratelimit-remaining') !== '0') return undefined;
+  const reset = Number(headers.get('x-ratelimit-reset'));
+  return Number.isFinite(reset) ? Math.max(0, reset * 1000 - now) : 0;
 }
 
 export type GitHubClientOptions = {
@@ -388,6 +416,7 @@ export class GitHubClient {
         `GitHub API ${method} ${path} failed with ${response.status}`,
         response.status,
         text,
+        githubRetryAfterMs(response.headers),
       );
     }
 

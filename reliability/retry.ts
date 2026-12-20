@@ -1,4 +1,4 @@
-import { classifyError, ReliabilityError } from './errors.ts';
+import { classifyError, RateLimitError, ReliabilityError } from './errors.ts';
 import type { ReliabilityLogger } from './observability.ts';
 
 /**
@@ -159,7 +159,12 @@ export async function runWithRetry<T>(
         throw classified;
       }
 
-      const delay = backoffDelay(attempt, config.initialDelayMs, config.maxDelayMs);
+      // Wait at least the server's delay, but never past maxDelayMs.
+      const serverDelay = classified instanceof RateLimitError ? (classified.retryAfterMs ?? 0) : 0;
+      const delay = Math.max(
+        backoffDelay(attempt, config.initialDelayMs, config.maxDelayMs),
+        Math.min(serverDelay, config.maxDelayMs),
+      );
       await sleepWithSignal(sleep, delay, parentSignal);
     }
   }

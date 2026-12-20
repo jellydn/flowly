@@ -132,6 +132,16 @@ export function classifyError(error: unknown): ReliabilityError {
     if (code === 'ECONNRESET' || code === 'ECONNREFUSED')
       return new ExternalServiceError(msg, undefined, error);
 
+    // A client that saw the server's own rate-limit signal (GitHub answers its
+    // primary rate limit with 403). Checked first, so a plain 403 stays a
+    // PermissionError.
+    const signal = error as { rateLimited?: unknown; retryAfterMs?: unknown };
+    if (signal.rateLimited === true) {
+      const retryAfterMs =
+        typeof signal.retryAfterMs === 'number' ? signal.retryAfterMs : undefined;
+      return new RateLimitError(msg, retryAfterMs, error);
+    }
+
     // HTTP-like patterns in message
     if (/\b401\b/.test(msg) || /unauthor/i.test(msg)) return new AuthenticationError(msg, error);
     if (/\b403\b/.test(msg) || /forbidden/i.test(msg)) return new PermissionError(msg, error);

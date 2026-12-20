@@ -504,6 +504,51 @@ describe('GitHub checks on the draft PR head (ADR 0029)', () => {
     await assert.rejects(() => observeGitHubChecks({ ...options, client: unauthorized }), /401/);
   });
 
+  test('a GitHub rate-limit 403 waits for retry-after within the deadline', async () => {
+    const observeRateLimitedOnce = async (timeoutMs: number) => {
+      let time = 0;
+      const polledAt: number[] = [];
+      const observed = await observeGitHubChecks({
+        client: {
+          async checkStates() {
+            polledAt.push(time);
+            if (polledAt.length === 1) {
+              throw new GitHubApiError(
+                'GitHub API GET /check-runs failed with 403',
+                403,
+                '{"message":"API rate limit exceeded for installation ID 1."}',
+                90_000,
+              );
+            }
+            return [{ name: 'check', state: 'success' }];
+          },
+          async pullRequestHeadSha() {
+            return CANDIDATE;
+          },
+        },
+        prNumber: 110,
+        headSha: CANDIDATE,
+        required: ['check'],
+        timeoutMs,
+        now: () => time,
+        sleep: async (ms) => {
+          time += ms;
+        },
+      });
+      return { outcome: observed.outcome, polledAt };
+    };
+    // 90 s from retry-after, not the 30 s default poll.
+    assert.deepEqual(await observeRateLimitedOnce(600_000), {
+      outcome: 'pass',
+      polledAt: [0, 90_000],
+    });
+    // The deadline still bounds the wait.
+    assert.deepEqual(await observeRateLimitedOnce(60_000), {
+      outcome: 'pass',
+      polledAt: [0, 60_000],
+    });
+  });
+
   test('maps check runs and commit statuses the way required checks count them', () => {
     assert.deepEqual(
       githubCheckStates(
