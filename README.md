@@ -377,6 +377,8 @@ The default configuration routes:
 
 `POST /webhooks/sentry` on the Flowly node server (`npm run build`, then `node dist/server.mjs`) turns a signed Sentry webhook into one GitHub issue per Sentry issue. It accepts the `issue` webhook (new and regressed) and the `event_alert` webhook (exception, frames, and release), copies only allow-listed fields, adds the `sentry` label, and never adds `factory` or starts a run. A person adds expected behavior and the `factory` label. Set `SENTRY_CLIENT_SECRET`, `GITHUB_TOKEN` (push access, so the label sticks), and `GITHUB_REPOSITORY`. Where to host the receiver is not decided; see [ADR 0033](./docs/adr/0033-sentry-issue-intake.md) and the [Sentry flow](./docs/flows/sentry-errors.md).
 
+`npm run check-error-recovery` checks the error after the fix. For a `sentry` issue with a merged factory PR, the window starts `FLOWLY_RECOVERY_DEPLOY_DELAY_MINUTES` (default 30) after the merge and lasts `FLOWLY_RECOVERY_WINDOW_HOURS` (default 24). A run after the window ends reads the linked Sentry issue's events for it and posts one comment on the issue: stopped, still occurring, or unknown. A run before then posts nothing. It is read-only and needs `SENTRY_AUTH_TOKEN` and `SENTRY_ORG`. See [ADR 0035](./docs/adr/0035-post-deploy-error-check.md).
+
 ## Configuration
 
 The most common settings are:

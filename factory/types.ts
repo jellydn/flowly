@@ -1,3 +1,4 @@
+import type { CandidateArtifact } from './candidate-artifact.ts';
 import type { FactoryCapabilityAudit } from './capabilities.ts';
 import type { FactoryRunEvent } from './events.ts';
 import type { GitHubCheckObservation } from './github-checks.ts';
@@ -85,6 +86,8 @@ export type ImplementationResult = {
   commands: Array<{ command: string; exitCode: number }>;
   /** Trusted check evidence for `commitSha` (ADR 0023). Absent before verification. */
   evidence?: CheckEvidence;
+  /** The saved candidate a second worker restores when the clone is lost (ADR 0034). */
+  artifact?: CandidateArtifact;
   /** Implementer spend in USD, set only when the implementer reported it. */
   costUsd?: number;
   /** The first failed check with the tail of its output, for a repair round (ADR 0024). */
