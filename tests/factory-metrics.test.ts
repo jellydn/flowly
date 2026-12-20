@@ -191,9 +191,25 @@ describe('computeFactoryMetrics', () => {
     // Minutes to PR: A 30, D 120, E 45, F 50, G 20, H 200 -> sorted 20 30 45 50 120 200.
     // Median (45+50)/2 = 47.5; p95 nearest rank ceil(0.95*6) = 6th = 200 > 180, so fail.
     // Approval wait: A 90, D 120, E 60, F 60, G 30 -> median 60, p95 rank 5 = 120.
+    // No task observed GitHub checks, so every sample ends at draft publication.
+    const draft = (issue: number, minutes: number) => ({
+      task: `${repository}#${issue}`,
+      minutes,
+      end: 'draft-published',
+    });
     assert.deepEqual(report.timeToPr, {
       samples: 6,
+      sampleEnds: [
+        draft(301, 30),
+        draft(304, 120),
+        draft(305, 45),
+        draft(306, 50),
+        draft(308, 200),
+        draft(307, 20),
+      ],
       unknownValues: 0,
+      pending: [],
+      notHumanReady: [],
       medianMinutes: 47.5,
       p95Minutes: 200,
       approvalWait: { samples: 5, medianMinutes: 60, p95Minutes: 120 },
@@ -209,6 +225,84 @@ describe('computeFactoryMetrics', () => {
       value: 2 / 3,
       status: 'fail',
     });
+  });
+
+  test('ends time to PR when the run is human-ready (ADR 0040)', () => {
+    const checks = (outcome: string) => ({ githubChecks: outcome });
+    const input: FactoryMetricsInput = {
+      now: NOW,
+      events: [
+        // #340: checks fail on PR 440; a repair round publishes PR 441, whose checks pass after a wait.
+        event(340, 'run.started', T0),
+        event(340, 'publication.completed', T0 + 20 * MINUTE, published(440)),
+        event(340, 'stage.failed', T0 + 32 * MINUTE, checks('fail')),
+        event(340, 'repair.started', T0 + 33 * MINUTE, { round: 1 }, 2),
+        event(340, 'publication.completed', T0 + 70 * MINUTE, published(441), 2),
+        event(340, 'run.completed', T0 + 85 * MINUTE, checks('pass'), 2),
+        // #341: checks fail on PR 442 and the run stops.
+        event(341, 'run.started', T0),
+        event(341, 'publication.completed', T0 + 15 * MINUTE, published(442)),
+        event(341, 'stage.failed', T0 + 27 * MINUTE, checks('fail')),
+        // #342: no `github` block, so the run completes at publication.
+        event(342, 'run.started', T0),
+        event(342, 'publication.completed', T0 + 40 * MINUTE, published(443)),
+        event(342, 'run.completed', T0 + 40 * MINUTE),
+        // #343: the default Actions token started no workflow, so the checks never reported.
+        event(343, 'run.started', T0),
+        event(343, 'publication.completed', T0 + 25 * MINUTE, published(444)),
+        event(343, 'stage.failed', T0 + 35 * MINUTE, checks('missing')),
+      ],
+      pullRequests: [
+        {
+          number: 441,
+          title: 'repaired',
+          body: '',
+          headSha: 'p2',
+          reviews: [
+            { state: 'APPROVED', commitId: 'p2', submittedAt: iso(T0 + 100 * MINUTE), bot: false },
+          ],
+        },
+      ],
+      defectIssues: [],
+    };
+    const report = computeFactoryMetrics(input);
+
+    // #340 ends at run.completed (85), not its first draft (20); #342 at its draft (40).
+    // Sorted 40 85: median 62.5, p95 rank ceil(0.95*2) = 2nd = 85. Approval wait 100 - 85 = 15.
+    // #341 is not a 15-minute PR, and #343 stays open, so the status is unknown.
+    assert.deepEqual(report.timeToPr, {
+      samples: 2,
+      sampleEnds: [
+        { task: `${repository}#340`, minutes: 85, end: 'checks-passed' },
+        { task: `${repository}#342`, minutes: 40, end: 'draft-published' },
+      ],
+      unknownValues: 0,
+      pending: [`${repository}#343`],
+      notHumanReady: [`${repository}#341`],
+      medianMinutes: 62.5,
+      p95Minutes: 85,
+      approvalWait: { samples: 1, medianMinutes: 15, p95Minutes: 15 },
+      status: 'unknown',
+    });
+    const text = formatFactoryMetrics(report);
+    assert.match(
+      text,
+      /2 PRs \(1 at run\.completed after GitHub checks passed, 1 at draft publication\)/,
+    );
+    assert.match(text, /Pending \(GitHub checks never reported\) jellydn\/flowly#343;/);
+    assert.match(
+      text,
+      /jellydn\/flowly#340: 85 min to run\.completed after GitHub checks passed\./,
+    );
+
+    // Once #343 is gone, the median 62.5 fails the 60-minute target. Ending at the
+    // first draft would give 15 20 40, median 20, a pass.
+    const settled = computeFactoryMetrics({
+      ...input,
+      events: input.events.filter((item) => item.metadata.issueNumber !== 343),
+    });
+    assert.deepEqual(settled.timeToPr.pending, []);
+    assert.equal(settled.timeToPr.status, 'fail');
   });
 
   test('leaves cost undefined with zero accepted PRs and time unknown without admission', () => {
