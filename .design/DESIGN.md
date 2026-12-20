@@ -11,31 +11,31 @@ hairline borders; the only shadows appear in the hero terminal mock.
 
 ## 2. Colour Palette & Roles
 
-| Role | Name | Value | Usage |
-|------|------|-------|-------|
-| Background | Ink | `#0a0a0b` | Page background |
-| Surface | Panel | `#141416` | Cards, section bands |
-| Surface Raised | Panel-raised | `#1a1a1d` | Hover states, elevated cards |
-| Border | Hairline | `#252528` | Card/nav borders |
-| Border Muted | Hairline-faint | `#1c1c1f` | Inner dividers |
-| Text Primary | Zinc-200 | `#e4e4e7` | Headings, body text |
-| Text Secondary | Zinc-400 | `#a1a1aa` | Paragraphs, links |
-| Text Muted | Zinc-500 | `#71717a` | Captions, metadata |
-| Accent | Amber | `#f59e0b` | Primary CTA, highlights, section labels |
-| Accent Muted | Amber-dark | `#92400e` | Badge backgrounds |
-| Evidence | Teal | `#0d9488` | Success/evidence semantics, terminal prompts |
-| Evidence Muted | Teal-dark | `#115e59` | Icon chip backgrounds |
+| Role           | Name           | Value     | Usage                                        |
+| -------------- | -------------- | --------- | -------------------------------------------- |
+| Background     | Ink            | `#0a0a0b` | Page background                              |
+| Surface        | Panel          | `#141416` | Cards, section bands                         |
+| Surface Raised | Panel-raised   | `#1a1a1d` | Hover states, elevated cards                 |
+| Border         | Hairline       | `#252528` | Card/nav borders                             |
+| Border Muted   | Hairline-faint | `#1c1c1f` | Inner dividers                               |
+| Text Primary   | Zinc-200       | `#e4e4e7` | Headings, body text                          |
+| Text Secondary | Zinc-400       | `#a1a1aa` | Paragraphs, links                            |
+| Text Muted     | Zinc-500       | `#71717a` | Captions, metadata                           |
+| Accent         | Amber          | `#f59e0b` | Primary CTA, highlights, section labels      |
+| Accent Muted   | Amber-dark     | `#92400e` | Badge backgrounds                            |
+| Evidence       | Teal           | `#0d9488` | Success/evidence semantics, terminal prompts |
+| Evidence Muted | Teal-dark      | `#115e59` | Icon chip backgrounds                        |
 
 ## 3. Typography
 
-| Element | Font | Weight | Size | Line Height |
-|---------|------|--------|------|-------------|
-| H1 | system-ui | 600 | clamp(2.25rem, 5vw, 3.5rem) | 1.12 |
-| H2 | system-ui | 600 | clamp(1.5rem, 3vw, 2rem) | 1.25 |
-| H3 | system-ui | 600 | 1.125rem | 1.4 |
-| Body | system-ui | 400 | 1rem | 1.65 |
-| Mono label | JetBrains Mono | 500 | 0.75rem | 1.5 |
-| Terminal | JetBrains Mono | 400 | 0.75rem | 1.7 |
+| Element    | Font           | Weight | Size                        | Line Height |
+| ---------- | -------------- | ------ | --------------------------- | ----------- |
+| H1         | system-ui      | 600    | clamp(2.25rem, 5vw, 3.5rem) | 1.12        |
+| H2         | system-ui      | 600    | clamp(1.5rem, 3vw, 2rem)    | 1.25        |
+| H3         | system-ui      | 600    | 1.125rem                    | 1.4         |
+| Body       | system-ui      | 400    | 1rem                        | 1.65        |
+| Mono label | JetBrains Mono | 500    | 0.75rem                     | 1.5         |
+| Terminal   | JetBrains Mono | 400    | 0.75rem                     | 1.7         |
 
 Letter-spacing on headings: `-0.02em`. Section labels are uppercase
 monospace with `letter-spacing: 0.08em`.
@@ -70,6 +70,7 @@ monospace with `letter-spacing: 0.08em`.
 **Copy this entire block into every baton prompt:**
 
 **DESIGN SYSTEM (REQUIRED):**
+
 - Platform: Web, desktop-first, responsive (768px breakpoint)
 - Theme: Dark only — background `#0a0a0b`, surface `#141416`, raised `#1a1a1d`
 - Borders: hairline `#252528`; rounded corners 8–12px; pills for buttons/badges
