@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { candidateArtifactSchema } from './candidate-artifact.ts';
 import { FACTORY_STAGES } from './capabilities.ts';
 import { factoryRunEventSchema } from './events.ts';
 import {
@@ -8,6 +9,15 @@ import {
   type FactoryRun,
   type FactoryRunState,
 } from './types.ts';
+
+/**
+ * A branch name that Git accepts as `refs/heads/<name>` (`git check-ref-format`)
+ * and that `git checkout` cannot read as an option or a revision range.
+ */
+export const FACTORY_BASE_BRANCH_PATTERN =
+  // oxlint-disable-next-line no-control-regex -- Git rejects exactly these control bytes.
+  /^(?!-)(?!\.)(?!.*(?:\.\.|\/\/|\/\.|@\{|\.lock\/))[^\x00-\x20\x7f~^:?*[\\]+(?<![/.]|\.lock)$/u;
+const GIT_SHA_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 const factoryRunStateSchema = v.picklist(
   FACTORY_RUN_STATES as unknown as [FactoryRunState, ...FactoryRunState[]],
@@ -34,10 +44,18 @@ const classificationSchema = v.object({
   missingInformation: v.array(v.string()),
 });
 
+// ADR 0030: the trusted evidence that can decide each criterion.
+const acceptanceCriterionSchema = v.object({
+  description: v.string(),
+  checks: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  artifacts: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  manualReview: v.optional(v.boolean()),
+});
+
 const implementationPlanSchema = v.object({
   summary: v.string(),
   steps: v.array(v.string()),
-  acceptanceCriteria: v.array(v.object({ description: v.string() })),
+  acceptanceCriteria: v.array(acceptanceCriterionSchema),
   verificationCommands: v.array(v.string()),
   relevantFiles: v.optional(v.array(v.string())),
   risks: v.optional(v.array(v.string())),
@@ -51,6 +69,16 @@ const failedCheckSchema = v.object({
 
 const implementationResultSchema = v.object({
   workspaceId: v.pipe(v.string(), v.minLength(1)),
+  baseRef: v.optional(
+    v.pipe(
+      v.string(),
+      v.check(
+        (ref) => ref.startsWith('origin/') && FACTORY_BASE_BRANCH_PATTERN.test(ref.slice(7)),
+        'baseRef must be origin/<branch>.',
+      ),
+    ),
+  ),
+  baseSha: v.optional(v.pipe(v.string(), v.regex(GIT_SHA_PATTERN))),
   commitSha: v.pipe(v.string(), v.minLength(1)),
   changedFiles: v.array(v.string()),
   commands: v.array(
@@ -75,10 +103,32 @@ const implementationResultSchema = v.object({
           durationMs: v.pipe(v.number(), v.minValue(0)),
         }),
       ),
+      github: v.optional(
+        v.object({
+          checks: v.array(v.string()),
+          timeoutMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        }),
+      ),
     }),
   ),
+  artifact: v.optional(candidateArtifactSchema),
   costUsd: v.optional(v.pipe(v.number(), v.minValue(0))),
   failedCheck: v.optional(failedCheckSchema),
+  githubChecks: v.optional(
+    v.object({
+      prNumber: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      headSha: v.pipe(v.string(), v.minLength(1)),
+      outcome: v.picklist(['pass', 'fail', 'missing', 'timeout', 'moved'] as const),
+      checks: v.array(
+        v.object({
+          name: v.string(),
+          state: v.picklist(['success', 'failure', 'pending', 'missing'] as const),
+        }),
+      ),
+      observedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      movedTo: v.optional(v.pipe(v.string(), v.minLength(1))),
+    }),
+  ),
 });
 
 // The round counter bounds the repair loop, so a store must never drop it (ADR 0024).
@@ -167,7 +217,7 @@ const implementationLeaseSchema = v.object({
 const executionSchema = v.object({
   executor: v.picklist(['local', 'smolvm'] as const),
   attempt: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  baseSha: v.pipe(v.string(), v.regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)),
+  baseSha: v.pipe(v.string(), v.regex(GIT_SHA_PATTERN)),
   vmName: v.optional(v.pipe(v.string(), v.minLength(1))),
 });
 
@@ -238,6 +288,18 @@ export const factoryRunSchema = v.object({
     ),
   ),
   repair: v.optional(repairRequestSchema),
+  criterionDecisions: v.optional(
+    v.array(
+      v.object({
+        criterion: v.string(),
+        candidateSha: v.pipe(v.string(), v.minLength(1)),
+        decision: v.picklist(['passed', 'failed'] as const),
+        by: v.pipe(v.string(), v.minLength(1)),
+        note: v.pipe(v.string(), v.minLength(1)),
+        decidedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      }),
+    ),
+  ),
   events: v.optional(v.array(factoryRunEventSchema)),
 });
 

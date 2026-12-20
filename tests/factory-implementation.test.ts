@@ -11,7 +11,10 @@ import {
   IMPLEMENTATION_LEASE_MS,
 } from '../factory/orchestrator.ts';
 import { stopBeforePush } from '../factory/smolvm-implementer.ts';
-import { FactoryWorkspaceFencedError } from '../factory/workspace-lifecycle.ts';
+import {
+  FactoryWorkspaceBaseMovedError,
+  FactoryWorkspaceFencedError,
+} from '../factory/workspace-lifecycle.ts';
 import { MemoryFactoryRunStore } from '../factory/store.ts';
 import type { FactoryRun } from '../factory/types.ts';
 import type { FactoryVerifier } from '../factory/implementation.ts';
@@ -129,6 +132,49 @@ describe('runControlledImplementation', () => {
     assert.equal(result.implementationLease?.attempt, 2);
     assert.equal(calls[0], `workspace:${run.id}:${result.branch}`);
     assert.ok(calls.includes('push:abc123'));
+  });
+
+  test('a moved base on recovery fails the run, unless a newer attempt fenced the workspace', async () => {
+    for (const fenced of [false, true]) {
+      const store = new MemoryFactoryRunStore();
+      const { orchestrator, run } = await plannedRun(store);
+      await assert.rejects(
+        runControlledImplementation(run, {
+          orchestrator,
+          git: stopBeforePush(fakeGit([])),
+          verifier: {
+            run: async (commands) => commands.map((command) => commandResult(command, 0)),
+          },
+          implementer: { implement: async () => {} },
+        }),
+        /stops before push/,
+      );
+      const restarted = new FactoryOrchestrator(store, {
+        now: () => Date.now() + IMPLEMENTATION_LEASE_MS,
+      });
+      const recovery = runControlledImplementation(await restarted.get(run.id), {
+        orchestrator: restarted,
+        git: {
+          ...fakeGit([]),
+          createWorkspace: async () => {
+            throw new FactoryWorkspaceBaseMovedError('Factory workspace w base moved from a to b.');
+          },
+          fail: async (id, fence) => {
+            if (fenced) throw new FactoryWorkspaceFencedError(id, fence ?? 0, 9);
+          },
+        },
+        verifier: { run: async () => assert.fail('no check runs on a moved base') },
+        implementer: { implement: async () => assert.fail('no implementation') },
+      });
+      if (fenced) {
+        await assert.rejects(recovery, FactoryWorkspaceFencedError);
+        assert.equal((await restarted.get(run.id)).state, 'verifying');
+      } else {
+        const result = await recovery;
+        assert.equal(result.state, 'failed');
+        assert.match(result.failure ?? '', /base moved from a to b/);
+      }
+    }
   });
 
   test('a push that fails after it reached the remote is confirmed, not repeated', async () => {
@@ -511,6 +557,7 @@ describe('runControlledImplementation', () => {
     assert.equal(result.state, 'reviewing');
     assert.deepEqual(result.implementation, {
       workspaceId: run.id,
+      baseRef: 'origin/main',
       commitSha: 'abc123',
       changedFiles: ['factory/implementation.ts'],
       commands: [

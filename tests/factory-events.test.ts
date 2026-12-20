@@ -278,6 +278,12 @@ describe('factory pipeline events', () => {
     assert.equal(projection.verification?.passed, true);
     assert.equal(projection.publication?.draft, true);
     assert.match(explainFactoryRun(timeline), /completed/);
+    // The plan maps no trusted evidence to its criterion, so completion is not verified (ADR 0030).
+    assert.equal(
+      timeline.find((event) => event.type === 'run.completed')?.metadata.verified,
+      false,
+    );
+    assert.match(explainFactoryRun(timeline), /Verified completion: no\./);
     assert.equal(JSON.stringify(timeline).includes('chain-of-thought'), false);
   });
 

@@ -1,5 +1,7 @@
+import type { CandidateArtifact } from './candidate-artifact.ts';
 import type { FactoryCapabilityAudit } from './capabilities.ts';
 import type { FactoryRunEvent } from './events.ts';
+import type { GitHubCheckObservation } from './github-checks.ts';
 import type { CheckEvidence } from './trusted-checks.ts';
 
 /** Explicit, serializable state exchanged by the isolated factory stages. */
@@ -38,7 +40,31 @@ export type TaskClassification = {
   missingInformation: string[];
 };
 
-export type AcceptanceCriterion = { description: string };
+/**
+ * One acceptance criterion and the trusted evidence that can decide it
+ * (ADR 0030). Every criterion is required. Without a mapping it stays
+ * unverified until a person decides it.
+ */
+export type AcceptanceCriterion = {
+  description: string;
+  /** Plan verification commands whose trusted results prove this criterion. */
+  checks?: string[];
+  /** Repository paths that the candidate must change, such as a new test file. */
+  artifacts?: string[];
+  /** Only a person can pass this criterion (`runs decide`). */
+  manualReview?: boolean;
+};
+
+/** An audited operator decision on one criterion, valid only for `candidateSha` (ADR 0030). */
+export type FactoryCriterionDecision = {
+  /** The criterion description, exactly as in the plan. */
+  criterion: string;
+  candidateSha: string;
+  decision: 'passed' | 'failed';
+  by: string;
+  note: string;
+  decidedAt: number;
+};
 
 export type ImplementationPlan = {
   summary: string;
@@ -52,15 +78,22 @@ export type ImplementationPlan = {
 /** Output supplied by the isolated, writable implementation stage. */
 export type ImplementationResult = {
   workspaceId: string;
+  /** The base the workspace was cloned from (ADR 0031); absent in older runs. */
+  baseRef?: string;
+  baseSha?: string;
   commitSha: string;
   changedFiles: string[];
   commands: Array<{ command: string; exitCode: number }>;
   /** Trusted check evidence for `commitSha` (ADR 0023). Absent before verification. */
   evidence?: CheckEvidence;
+  /** The saved candidate a second worker restores when the clone is lost (ADR 0034). */
+  artifact?: CandidateArtifact;
   /** Implementer spend in USD, set only when the implementer reported it. */
   costUsd?: number;
   /** The first failed check with the tail of its output, for a repair round (ADR 0024). */
   failedCheck?: FactoryFailedCheck;
+  /** The configured GitHub checks on the draft PR head of this candidate (ADR 0029). */
+  githubChecks?: GitHubCheckObservation;
 };
 
 export type FactoryFailedCheck = { command: string; exitCode: number; output: string };
@@ -244,6 +277,8 @@ export type FactoryRun = {
   previousAttempts?: FactoryRunAttempt[];
   /** Set while the current attempt is a repair round (ADR 0024). */
   repair?: FactoryRepairRequest;
+  /** Operator decisions on acceptance criteria, oldest first; each binds to one candidate. */
+  criterionDecisions?: FactoryCriterionDecision[];
   /** Durable event history, persisted atomically with each run transition. */
   events?: FactoryRunEvent[];
 };

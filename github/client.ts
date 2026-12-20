@@ -42,12 +42,25 @@ export type GitHubPullRequest = {
   body?: string | null;
 };
 
+/** A check run on a commit, as returned by the Checks API. */
+export type GitHubCheckRun = {
+  name: string;
+  status: 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending';
+  conclusion: string | null;
+};
+
+/** A commit status (the older Statuses API), as returned by the combined status. */
+export type GitHubCommitStatus = {
+  context: string;
+  state: 'success' | 'pending' | 'failure' | 'error';
+};
+
 /** The PR fields outcome accounting reads (ADR 0025). */
 export type GitHubPullRequestSummary = {
   number: number;
   title: string;
   body: string | null;
-  head: { sha: string };
+  head: { sha: string; ref: string };
   merged_at: string | null;
   merge_commit_sha: string | null;
 };
@@ -63,6 +76,7 @@ export type GitHubIssueSummary = {
   number: number;
   title: string;
   body: string | null;
+  state: 'open' | 'closed';
   created_at: string;
 };
 
@@ -251,6 +265,39 @@ export class GitHubClient {
     );
   }
 
+  /** GET /repos/{owner}/{repo}/commits/{sha}/check-runs — the latest run of each check. */
+  async listCheckRuns(sha: string): Promise<GitHubCheckRun[]> {
+    return this.listCommitPages(
+      `commits/${encodeURIComponent(sha)}/check-runs?filter=latest`,
+      (page) =>
+        this.requestJson<{ check_runs: GitHubCheckRun[] }>('GET', page).then((r) => r.check_runs),
+    );
+  }
+
+  /** GET /repos/{owner}/{repo}/commits/{sha}/status — the latest commit status per context. */
+  async listCommitStatuses(sha: string): Promise<GitHubCommitStatus[]> {
+    return this.listCommitPages(`commits/${encodeURIComponent(sha)}/status?`, (page) =>
+      this.requestJson<{ statuses: GitHubCommitStatus[] }>('GET', page).then((r) => r.statuses),
+    );
+  }
+
+  /** Follow 100-item pages of a commit listing until a page is not full, at most 10 pages. */
+  private async listCommitPages<T>(
+    path: string,
+    read: (page: string) => Promise<T[]>,
+  ): Promise<T[]> {
+    const all: T[] = [];
+    const separator = path.endsWith('?') ? '' : '&';
+    for (let page = 1; page <= 10; page += 1) {
+      const batch = await read(
+        `/repos/${this.owner}/${this.repo}/${path}${separator}per_page=100&page=${page}`,
+      );
+      all.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return all;
+  }
+
   /** GET /repos/{owner}/{repo}/pulls?state=all — newest first, at most `maxPages` pages. */
   async listPullRequests(maxPages = 30): Promise<GitHubPullRequestSummary[]> {
     return this.listPages(`/repos/${this.owner}/${this.repo}/pulls`, maxPages, {
@@ -265,11 +312,36 @@ export class GitHubClient {
     return this.listPages(`/repos/${this.owner}/${this.repo}/pulls/${prNumber}/reviews`, 10);
   }
 
+  /** POST /repos/{owner}/{repo}/issues — GitHub drops `labels` unless the token has push access. */
+  async createIssue(input: {
+    title: string;
+    body: string;
+    labels: string[];
+  }): Promise<GitHubIssueSummary> {
+    return this.requestJson<GitHubIssueSummary>(
+      'POST',
+      `/repos/${this.owner}/${this.repo}/issues`,
+      input,
+    );
+  }
+
+  /** PATCH /repos/{owner}/{repo}/issues/{issueNumber} */
+  async updateIssue(
+    issueNumber: number,
+    input: { body: string; state?: 'open' },
+  ): Promise<GitHubIssueSummary> {
+    return this.requestJson<GitHubIssueSummary>(
+      'PATCH',
+      `/repos/${this.owner}/${this.repo}/issues/${issueNumber}`,
+      input,
+    );
+  }
+
   /** GET /repos/{owner}/{repo}/issues?labels={label}&state=all — issues only, not PRs. */
-  async listIssuesWithLabel(label: string): Promise<GitHubIssueSummary[]> {
+  async listIssuesWithLabel(label: string, maxPages = 10): Promise<GitHubIssueSummary[]> {
     const items = await this.listPages<GitHubIssueSummary & { pull_request?: unknown }>(
       `/repos/${this.owner}/${this.repo}/issues`,
-      10,
+      maxPages,
       { state: 'all', labels: label },
     );
     return items.filter((item) => !item.pull_request);

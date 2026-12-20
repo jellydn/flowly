@@ -1,5 +1,11 @@
 import { realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  candidateDigest,
+  CandidateRestoreError,
+  type CandidateArtifact,
+  type CandidateArtifactStore,
+} from './candidate-artifact.ts';
 import { resolveStageCapabilities } from './capabilities.ts';
 import { assertWorkspacePath } from './capability-guard.ts';
 import { assertFactoryBranch, type FactoryGitWorkspace } from './git.ts';
@@ -69,11 +75,23 @@ export type FactoryWorkspaceEventSink = {
 
 export type FactoryWorkspaceGit = FactoryGitMutator & {
   resolveSha?(workspace: FactoryGitWorkspace, rev?: string): Promise<string>;
+  bundleCandidate?(
+    workspace: FactoryGitWorkspace,
+    baseSha: string,
+    candidateSha: string,
+  ): Promise<Buffer>;
+  applyCandidateBundle?(
+    workspace: FactoryGitWorkspace,
+    bundle: Buffer,
+    candidate: { baseSha: string; candidateSha: string },
+  ): Promise<void>;
 };
 
 export type FactoryWorkspaceManagerOptions = {
   git: FactoryWorkspaceGit;
   store: FactoryWorkspaceStore;
+  /** Where candidates are saved for restore on another worker (ADR 0034); off when absent. */
+  artifacts?: CandidateArtifactStore;
   workspaceRoot: string;
   repositoryId: string;
   retention?: FactoryWorkspaceRetentionPolicy;
@@ -90,6 +108,14 @@ export class FactoryWorkspaceFencedError extends Error {
   }
 }
 
+/** The base ref of a recorded workspace no longer resolves to its recorded base SHA. */
+export class FactoryWorkspaceBaseMovedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FactoryWorkspaceBaseMovedError';
+  }
+}
+
 export function workspaceIdFor(runId: string, attempt: number): string {
   return attempt <= 1 ? runId : `${runId}-a${attempt}`;
 }
@@ -102,6 +128,7 @@ export function workspaceIdFor(runId: string, attempt: number): string {
 export class FactoryWorkspaceManager implements FactoryGitMutator {
   private readonly git: FactoryWorkspaceGit;
   private readonly store: FactoryWorkspaceStore;
+  private readonly artifacts?: CandidateArtifactStore;
   private readonly workspaceRoot: string;
   private readonly repositoryId: string;
   private readonly retention: FactoryWorkspaceRetentionPolicy;
@@ -113,6 +140,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
   constructor(options: FactoryWorkspaceManagerOptions) {
     this.git = options.git;
     this.store = options.store;
+    this.artifacts = options.artifacts;
     this.workspaceRoot = options.workspaceRoot;
     this.repositoryId = options.repositoryId;
     this.retention = options.retention ?? DEFAULT_WORKSPACE_RETENTION;
@@ -161,6 +189,90 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
   async remoteBranchSha(workspace: FactoryGitWorkspace): Promise<string | null> {
     await this.assertUsable(workspace);
     return this.git.remoteBranchSha(workspace);
+  }
+
+  /**
+   * Save the committed candidate as a digest-addressed bundle (ADR 0034).
+   * Returns undefined when no artifact store is configured.
+   */
+  async saveCandidate(
+    workspace: FactoryGitWorkspace,
+    candidateSha: string,
+    fence?: number,
+  ): Promise<CandidateArtifact | undefined> {
+    if (!this.artifacts || !this.git.bundleCandidate) return undefined;
+    const current = await this.require(workspace.id);
+    assertFence(current, fence);
+    await this.assertUsable(workspace, current);
+    const bundle = await this.git.bundleCandidate(workspace, current.baseSha, candidateSha);
+    const artifact: CandidateArtifact = {
+      digest: candidateDigest(bundle),
+      sizeBytes: bundle.length,
+      repositoryId: this.repositoryId,
+      workspaceId: current.id,
+      baseRef: current.baseRef,
+      baseSha: current.baseSha,
+      candidateSha,
+    };
+    await this.update(workspace.id, fence, (latest) => ({
+      ...latest,
+      headSha: candidateSha,
+      artifact,
+    }));
+    // Recorded first, so GC knows the bundle even when this process stops here.
+    await this.artifacts.put(bundle);
+    return artifact;
+  }
+
+  /**
+   * Make the workspace hold the saved candidate. A clone that still has it is
+   * left as is; a fresh clone at the recorded base gets it from the artifact.
+   * Another workspace's artifact, a moved base, a stale fence, and a missing or
+   * corrupt artifact fail before any file of the candidate is written.
+   */
+  async restoreCandidate(
+    workspace: FactoryGitWorkspace,
+    artifact: CandidateArtifact,
+    fence?: number,
+  ): Promise<void> {
+    if (artifact.workspaceId !== workspace.id || artifact.repositoryId !== this.repositoryId) {
+      throw new CandidateRestoreError(
+        `Candidate artifact ${artifact.digest} belongs to ${artifact.repositoryId} workspace ${artifact.workspaceId}, not ${workspace.id}.`,
+      );
+    }
+    if (artifact.baseRef !== workspace.baseRef) {
+      throw new CandidateRestoreError(
+        `Candidate artifact ${artifact.digest} is based on ${artifact.baseRef}, but the workspace is on ${workspace.baseRef}.`,
+      );
+    }
+    const current = await this.require(workspace.id);
+    assertFence(current, fence);
+    await this.assertUsable(workspace, current);
+    if (!this.git.resolveSha) throw new Error('Candidate restore needs Git SHA resolution.');
+    if ((await this.git.resolveSha(workspace, 'HEAD')) === artifact.candidateSha) return;
+    const baseSha = await this.git.resolveSha(workspace, artifact.baseRef);
+    if (baseSha !== artifact.baseSha) {
+      throw new CandidateRestoreError(
+        `Base ${artifact.baseRef} moved from ${artifact.baseSha} to ${baseSha}; refusing to restore candidate ${artifact.candidateSha}.`,
+      );
+    }
+    if (!this.artifacts || !this.git.applyCandidateBundle) {
+      throw new CandidateRestoreError(
+        `Workspace ${workspace.id} lost candidate ${artifact.candidateSha}, and no artifact store is configured.`,
+      );
+    }
+    const bundle = await this.artifacts.get(artifact.digest);
+    await this.git.applyCandidateBundle(workspace, bundle, artifact);
+    const restored = await this.update(workspace.id, fence, (latest) => ({
+      ...latest,
+      headSha: artifact.candidateSha,
+      artifact,
+    }));
+    await this.emit(
+      'workspace.resumed',
+      restored,
+      `Candidate ${artifact.candidateSha} restored from ${artifact.digest}.`,
+    );
   }
 
   async complete(id: string, fence?: number): Promise<void> {
@@ -213,14 +325,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       current.baseRef,
     );
     await this.assertUsable(gitWorkspace, current);
-    if (current.baseSha) {
-      const sha = await this.git.resolveSha?.(gitWorkspace, current.baseRef);
-      if (sha && sha !== current.baseSha) {
-        throw new Error(
-          `Factory workspace ${id} base moved from ${current.baseSha} to ${sha}; refusing silent rehydrate.`,
-        );
-      }
-    }
+    await this.assertBaseUnmoved(gitWorkspace, current);
     if (current.headSha) {
       const headSha = await this.git.resolveSha?.(gitWorkspace, 'HEAD');
       if (headSha && headSha !== current.headSha) {
@@ -306,10 +411,13 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
           existing.baseRef,
         );
         await this.assertUsable(gitWorkspace, existing);
+        await this.assertBaseUnmoved(gitWorkspace, existing);
         // One versioned save checks the fence (above), raises it, and activates the clone.
         // A fence raised meanwhile makes it conflict, and the retry checks again.
         const next = await this.save({
           ...existing,
+          // Another worker that shares the records clones under its own root.
+          path: gitWorkspace.path,
           state: 'active',
           lastUsedAt: this.now(),
           fence: raisedFence(existing, input.fence),
@@ -381,11 +489,25 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
   }
 
   private async updateHead(id: string, headSha: string): Promise<void> {
+    await this.update(id, undefined, (current) => ({ ...current, headSha }));
+  }
+
+  /** A versioned save that rereads and rechecks the fence after a concurrent write. */
+  private async update(
+    id: string,
+    fence: number | undefined,
+    change: (current: FactoryWorkspace) => FactoryWorkspace,
+  ): Promise<FactoryWorkspace> {
     for (;;) {
       const current = await this.require(id);
+      assertFence(current, fence);
+      this.assertNotCleaning(current);
       try {
-        await this.save({ ...current, headSha, lastUsedAt: this.now() });
-        return;
+        return await this.save({
+          ...change(current),
+          lastUsedAt: this.now(),
+          fence: raisedFence(current, fence),
+        });
       } catch (error) {
         if (!isVersionConflict(error)) throw error;
       }
@@ -427,9 +549,21 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       lastUsedAt: this.now(),
     });
     await this.removePath(cleaning.path);
+    await this.removeArtifact(cleaning);
     const cleaned = await this.save({ ...cleaning, state: 'cleaned', lastUsedAt: this.now() });
     await this.emit('workspace.cleaned', cleaned, 'Expired workspace removed.');
     return cleaned;
+  }
+
+  /** Keeps an artifact that another workspace that is not cleaned still references. */
+  private async removeArtifact(workspace: FactoryWorkspace): Promise<void> {
+    const digest = workspace.artifact?.digest;
+    if (!digest || !this.artifacts) return;
+    const shared = (await this.store.list()).some(
+      (item) =>
+        item.id !== workspace.id && item.state !== 'cleaned' && item.artifact?.digest === digest,
+    );
+    if (!shared) await this.artifacts.remove(digest);
   }
 
   private async finish(
@@ -520,6 +654,19 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
     return workspace;
   }
 
+  private async assertBaseUnmoved(
+    gitWorkspace: FactoryGitWorkspace,
+    record: FactoryWorkspace,
+  ): Promise<void> {
+    if (!record.baseSha) return;
+    const sha = await this.git.resolveSha?.(gitWorkspace, record.baseRef);
+    if (sha && sha !== record.baseSha) {
+      throw new FactoryWorkspaceBaseMovedError(
+        `Factory workspace ${record.id} base moved from ${record.baseSha} to ${sha}; refusing silent rehydrate.`,
+      );
+    }
+  }
+
   private async save(workspace: FactoryWorkspace): Promise<FactoryWorkspace> {
     const next = { ...workspace, version: workspace.version + 1 };
     await this.store.save(next, workspace.version);
@@ -532,6 +679,7 @@ export class FactoryWorkspaceManager implements FactoryGitMutator {
       path: workspace.path,
       branch: workspace.branch,
       baseRef: workspace.baseRef,
+      ...(workspace.baseSha ? { baseSha: workspace.baseSha } : {}),
     };
   }
 

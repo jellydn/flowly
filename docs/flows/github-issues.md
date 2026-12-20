@@ -17,8 +17,9 @@ come from the source code and its tests.
 
 - The repository runs Flowly's event router workflow. For jellydn/flowly it is
   checked in. For another repository, do the [new project flow](./new-project.md) first.
-- The default branch is `main`. Flowly clones `origin/main` and opens PRs
-  against `main`; other base branches are not supported ([#228](https://github.com/jellydn/flowly/issues/228)).
+- Flowly clones, diffs, and opens PRs against the repository's default branch
+  from the event. Set `FACTORY_BASE_BRANCH` to use another branch. The branch
+  must exist as a local branch of the checkout ([ADR 0031](../adr/0031-configurable-factory-base-branch.md)).
 - The plan's check commands can run **offline on a fresh copy of the code**. Flowly does
   not install dependencies, and checks have no network. A check such as
   `npm test` fails when it needs `npm ci` first. See
@@ -45,7 +46,7 @@ come from the source code and its tests.
 | 4   |                                                                           | **Classify.** A model reads only the title and body. If it is not actionable, the run ends.                                                                                | "Factory classification complete" or "Factory run needs input before planning:" with a list |
 | 5   |                                                                           | **Plan.** A read-only planner inspects the repository with bounded tools. It records steps, acceptance criteria, files, risks, and check commands.                         | "Factory plan recorded: <summary>"                                                          |
 | 6   | (If the gate stops) add a confirmation and relabel                        | **Implementation gate.** Continues only if the policy level is `implement-and-verify` or higher, or the run has a one-run confirmation.                                    | "Factory autonomy gate stopped before implementation: ..." when it stops                    |
-| 7   |                                                                           | **Implement.** Clones `origin/main` to a workspace outside the checkout. The implementer edits files there, with no network and no shell outside the clone.                |                                                                                             |
+| 7   |                                                                           | **Implement.** Clones the base branch to a workspace outside the checkout. The implementer edits files there, with no network and no shell outside the clone.              |                                                                                             |
 | 8   |                                                                           | **Check.** Commits the change, then runs the plan's commands on a copy of that commit's files, with no Git metadata and no network (Linux only). Any failure ends the run. | The job fails with a non-zero exit when a check fails                                       |
 | 9   |                                                                           | Pushes the `factory/<issue>-<title>` branch.                                                                                                                               | A new branch                                                                                |
 | 10  | (If the gate stops) add a confirmation and relabel                        | **Publication gate.** Continues only at level `publish-draft-pr` or with a `publication` confirmation.                                                                     | "Factory autonomy gate stopped before publication: ..." when it stops                       |
@@ -126,7 +127,6 @@ Keep it small: one change that fits in one PR and in the 30-minute job limit.
 - **No retry on the same issue** after "needs input" ([#193](https://github.com/jellydn/flowly/issues/193)) or a failed
   check ([#229](https://github.com/jellydn/flowly/issues/229)). Open a new issue.
 - **No reaction to comments.** Answering the classifier's questions in a comment does nothing.
-- **Base branch is fixed to `main`** ([#228](https://github.com/jellydn/flowly/issues/228)).
 - **Checks cannot install dependencies** ([#177](https://github.com/jellydn/flowly/issues/177)). See [new project](./new-project.md#make-checks-run-offline).
 - **Check commands come from the model's plan**, not from a trusted
   repository list ([#181](https://github.com/jellydn/flowly/issues/181)).

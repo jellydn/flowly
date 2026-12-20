@@ -35,12 +35,12 @@ Shell entrypoints are also available:
 
 ## Examples by feature
 
-| Example | What it shows | Requirements |
-| --- | --- | --- |
-| `npm run demo:repository` | Bounded repository search, file reads, negative evidence, citations, and confidence | No key |
-| `npm run demo:factory` | Least-capability stages, workspace lifecycle, FACTORY-001–008, verification, independent review, draft-only publication, and read-only operator output | No key |
-| `npm run demo:end-to-end` | Indexing → retrieval → tool execution → cited answer → evaluation report | No key |
-| `./demo/reliability.sh [1-4]` | Live retry, timeout, response validation, and baseline behavior | Provider key |
+| Example                       | What it shows                                                                                                                                          | Requirements |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| `npm run demo:repository`     | Bounded repository search, file reads, negative evidence, citations, and confidence                                                                    | No key       |
+| `npm run demo:factory`        | Least-capability stages, workspace lifecycle, FACTORY-001–008, verification, independent review, draft-only publication, and read-only operator output | No key       |
+| `npm run demo:end-to-end`     | Indexing → retrieval → tool execution → cited answer → evaluation report                                                                               | No key       |
+| `./demo/reliability.sh [1-4]` | Live retry, timeout, response validation, and baseline behavior                                                                                        | Provider key |
 
 The deterministic examples use `eval/fixtures/sample-repo`. They demonstrate real Flowly
 contracts, but they do not create a branch or pull request. The factory production path is a

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import {
@@ -22,8 +23,8 @@ import { factoryRunAttempt, type FactoryRun } from '../factory/types.ts';
 import { GitHubClient } from '../github/client.ts';
 
 const USAGE =
-  'Usage: npm run factory -- runs list | show <run-id> | timeline <run-id> | explain <run-id> | retry <run-id>';
-const [command, subcommand, runId] = process.argv.slice(2);
+  'Usage: npm run factory -- runs list | show <run-id> | timeline <run-id> | explain <run-id> | retry <run-id> | decide <run-id> <criterion-number> passed|failed --note <text>';
+const [command, subcommand, runId, ...rest] = process.argv.slice(2);
 const repository = process.env.GITHUB_REPOSITORY;
 if (!repository) throw new Error('GITHUB_REPOSITORY is required (owner/repo).');
 
@@ -58,7 +59,23 @@ async function main(): Promise<void> {
     return;
   }
   if (!runId) {
-    throw new Error('A run id is required for show, timeline, explain, and retry.');
+    throw new Error('A run id is required for show, timeline, explain, retry, and decide.');
+  }
+  if (subcommand === 'decide') {
+    const [number, decision, flag, ...note] = rest;
+    if ((decision !== 'passed' && decision !== 'failed') || flag !== '--note' || !note.length) {
+      throw new Error(USAGE);
+    }
+    const run = await withRunStore(runId, (store) =>
+      new FactoryOrchestrator(store).decideCriterion(runId, {
+        number: Number(number),
+        decision,
+        by: process.env.GITHUB_ACTOR ?? userInfo().username,
+        note: note.join(' '),
+      }),
+    );
+    console.log(explainFactoryRun(run.events ?? []));
+    return;
   }
   if (subcommand === 'retry') {
     const run = await retryRun(runId);

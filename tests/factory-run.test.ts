@@ -452,6 +452,57 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
     );
   });
 
+  test('a GitHub check that fails on the draft PR head starts a repair round (ADR 0029)', async (t) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'flowly-github-checks-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const calls: string[] = [];
+    const dependencies = pipelineDependencies(calls);
+    // The file store parses each run on load, so the observation must survive the schema.
+    dependencies.orchestrator = new FactoryOrchestrator(new FileFactoryRunStore(directory));
+    dependencies.autonomyPolicy = repairPolicy({ maxRounds: 1 });
+    dependencies.checkPolicy = async () => ({
+      baseSha: 'b'.repeat(40),
+      digest: 'sha256:policy',
+      mandatory: [],
+      definitions: [],
+      github: { checks: ['check'], timeoutMinutes: 1 },
+    });
+    const repairs: unknown[] = [];
+    dependencies.implementer = {
+      async implement(input) {
+        repairs.push(input.repair);
+      },
+    };
+    const rounds = ['failure', 'success'] as const;
+    let round = -1;
+    dependencies.githubChecks = {
+      client: {
+        async checkStates(sha) {
+          calls.push(`checks:${sha}`);
+          round += 1;
+          return [{ name: 'check', state: rounds[round]! }];
+        },
+        async pullRequestHeadSha() {
+          return COMMIT;
+        },
+      },
+      sleep: async () => {},
+    };
+
+    const result = await runFactoryPipeline(task, dependencies);
+
+    assert.equal(result.state, 'completed');
+    assert.equal(result.implementation?.githubChecks?.outcome, 'pass');
+    assert.deepEqual(repairs[1], {
+      round: 1,
+      reason: 'verification',
+      findings: [`GitHub checks failed on ${COMMIT.slice(0, 12)} of draft PR #110: check.`],
+      failedChecks: [{ command: 'GitHub check: check', exitCode: 1, output: 'check: failure' }],
+    });
+    assert.equal(result.previousAttempts?.[0]?.implementation?.githubChecks?.outcome, 'fail');
+    assert.deepEqual(result.previousAttempts?.[0]?.autonomyEvents, ['verification-failure']);
+  });
+
   test('stops at the round limit and publishes nothing, also through a parsing store', async (t) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'flowly-repair-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
@@ -525,6 +576,19 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
     const stopped = await runFactoryPipeline(task, unknown);
     assert.match(stopped.failure!, /^Repair spend limit cannot be checked/);
     assert.equal(unknownCalls.filter((call) => call.startsWith('implement:')).length, 1);
+
+    // A negative cost would lower the spend; it makes the round's cost unknown instead.
+    const invalid = pipelineDependencies([]);
+    invalid.autonomyPolicy = repairPolicy({ maxRounds: 3, maxSpendUsd: 1 });
+    invalid.reviewer = dependencies.reviewer;
+    invalid.implementer = {
+      async implement(input) {
+        input.reportUsage?.({ costUsd: 0.6 });
+        input.reportUsage?.({ costUsd: -5 });
+      },
+    };
+    const invalidStopped = await runFactoryPipeline(task, invalid);
+    assert.match(invalidStopped.failure!, /^Repair spend limit cannot be checked/);
     assert.equal(
       [...calls, ...unknownCalls].some((call) => call.startsWith('create:')),
       false,

@@ -4,8 +4,9 @@
 
 Every Flowly flow ends at the same place: **a verified draft pull request that a
 human reviews and merges**. The flows differ only in how work gets to a GitHub
-issue with the `factory` label. Flowly starts factory runs from that label and
-from nothing else.
+issue with the `factory` label. Flowly starts factory runs from that label, and
+from one operator command: an approved [migration campaign](./campaign.md),
+which runs batches for one issue.
 
 Each flow below says what works today, what you must set up, and where the code
 stops. A flow marked "gap" is a design, not a feature. Do not expect it to run.
@@ -18,20 +19,21 @@ stops. A flow marked "gap" is a design, not a feature. Do not expect it to run.
  issues            │    (the one intake)                     (plan, implement,
                    │                                          check, review)
  Sentry error ─────┤
- (via GitHub issue)│
+ (Sentry intake)   │
                    │
  Local checkout ───┘  (questions work; local runs stop before push)
 ```
 
 ## Choose a flow
 
-| You start with                                 | Flow                                      | Status today                                                                                        |
-| ---------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A repository that has never used Flowly        | [New project](./new-project.md)           | Works with setup. Greenfield (empty) repositories need a skeleton first.                            |
-| Open GitHub issues                             | [GitHub issues](./github-issues.md)       | Works with setup. The checked-in workflow stops at a plan until you add an autonomy policy.         |
-| Sentry error reports                           | [Sentry errors](./sentry-errors.md)       | Gap in Flowly. Works only through Sentry's own "create GitHub issue" feature, then the issues flow. |
-| A checkout on your own machine                 | [Local checkout](./local-checkout.md)     | Questions work. Local factory runs stop before push, so they make no draft PR.                      |
-| Other sources (PRs, CI failures, Linear, bulk) | [Other entry points](#other-entry-points) | PR review works. The others are gaps.                                                               |
+| You start with                                 | Flow                                      | Status today                                                                                           |
+| ---------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A repository that has never used Flowly        | [New project](./new-project.md)           | Works with setup. Greenfield (empty) repositories need a skeleton first.                               |
+| Open GitHub issues                             | [GitHub issues](./github-issues.md)       | Works with setup. The checked-in workflow stops at a plan until you add an autonomy policy.            |
+| Sentry error reports                           | [Sentry errors](./sentry-errors.md)       | Works with setup. You host the Sentry intake; it writes a `sentry` issue, and a person adds `factory`. |
+| A checkout on your own machine                 | [Local checkout](./local-checkout.md)     | Questions work. Local factory runs stop before push, so they make no draft PR.                         |
+| One change across many files                   | [Migration campaign](./campaign.md)       | Works with setup. An operator command on Linux; you approve the batch plan before it runs.             |
+| Other sources (PRs, CI failures, Linear, bulk) | [Other entry points](#other-entry-points) | PR review works. The others are gaps.                                                                  |
 
 ## What "verified draft PR" means
 
@@ -40,7 +42,7 @@ A factory draft PR has passed these gates, in this order:
 1. **Classified.** A model read the issue title and body and found it actionable.
 2. **Planned.** A read-only planner inspected the repository and recorded steps,
    acceptance criteria, relevant files, risks, and 1 to 20 check commands.
-3. **Checked.** The implementer changed an isolated clone of `origin/main`. Flowly
+3. **Checked.** The implementer changed an isolated clone of the base branch. Flowly
    committed the change and ran the plan's check commands on that exact commit,
    with no network. Every command exited with 0.
 4. **Reviewed.** An independent reviewer read the issue, the acceptance criteria,
@@ -87,13 +89,13 @@ To see a run's full record, use `npm run factory -- runs show <id>`, `timeline
 
 ## Other entry points
 
-| Starting point                | Status            | What exists                                                                                                                                                                                       |
-| ----------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A PR that a person wrote      | Works             | The PR reviewer runs on non-draft PR open, reopen, sync, and ready-for-review events. It comments or requests changes. It does not write code.                                                    |
-| A failed CI run on `main`     | Gap               | The event router parses `workflow_run` events, but no route sends them to an agent. Open an issue with the failure log, then use the issues flow.                                                 |
-| A Linear or Jira ticket       | Gap               | No intake code. Copy the ticket to a GitHub issue, then use the issues flow.                                                                                                                      |
-| A migration across many files | Gap               | Campaign code in `factory/campaign*.ts` plans and runs approved batches, but no command or workflow starts a campaign ([#231](https://github.com/jellydn/flowly/issues/231)). Only tests call it. |
-| A backlog of many issues      | Works, one by one | Label each issue. Each issue gets its own run and concurrency group. There is no queue, priority order, or shared budget.                                                                         |
+| Starting point                | Status            | What exists                                                                                                                                       |
+| ----------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A PR that a person wrote      | Works             | The PR reviewer runs on non-draft PR open, reopen, sync, and ready-for-review events. It comments or requests changes. It does not write code.    |
+| A failed CI run on `main`     | Gap               | The event router parses `workflow_run` events, but no route sends them to an agent. Open an issue with the failure log, then use the issues flow. |
+| A Linear or Jira ticket       | Gap               | No intake code. Copy the ticket to a GitHub issue, then use the issues flow.                                                                      |
+| A migration across many files | Works with setup  | `npm run campaign` creates, approves, runs, and inspects batches. See the [campaign flow](./campaign.md). No workflow starts a campaign.          |
+| A backlog of many issues      | Works, one by one | Label each issue. Each issue gets its own run and concurrency group. There is no queue, priority order, or shared budget.                         |
 
 ## Patterns we took from other factories
 
@@ -105,7 +107,8 @@ lists the factories we compared. Three patterns shaped these flows:
   keeps one intake (the labeled issue) and adds sources in front of it.
 - **Alerts become tasks before code changes.** OpenAI's Performance Factory goes
   from an alert to a diagnosis and a proposed fix, with human approval before
-  deploy and a check that the problem stopped after deploy. The Sentry flow uses
-  the first half. The "check after deploy" half is a gap ([#232](https://github.com/jellydn/flowly/issues/232)).
+  deploy and a check that the problem stopped after deploy. The Sentry flow does
+  both: after the fix merges, a read-only check posts whether the error stopped
+  ([ADR 0035](../adr/0035-post-deploy-error-check.md)).
 - **A human approves the plan before work.** Factory's Missions ask a human to
   approve the plan. Flowly's default plan-only gate does the same.

@@ -1,0 +1,17 @@
+{
+  "action": "resolved",
+  "installation": { "uuid": "7a3c1f2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b" },
+  "data": {
+    "issue": {
+      "web_url": "https://acme.sentry.io/issues/4517823901/",
+      "id": "4517823901",
+      "shortId": "SHOP-API-3F",
+      "title": "TypeError: Cannot read properties of undefined (reading 'total')",
+      "status": "resolved",
+      "statusDetails": { "inRelease": "shop-api@2.14.1" },
+      "substatus": null,
+      "count": "12"
+    }
+  },
+  "actor": { "type": "user", "id": "88", "name": "Jane Doe" }
+}
