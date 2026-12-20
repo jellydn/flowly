@@ -806,11 +806,61 @@ describe('runFactoryPipeline repair loop (ADR 0024)', () => {
           .map((effect) => [effect.branch, effect.runAttempt, effect.status]),
         [['factory/94-add-factory-pipeline-attempt-2', 2, 'confirmed']],
       );
+      // The delete targets an earlier branch; the event still names the run's own branch.
+      const deleteEvent = replayed.events!.find(
+        (event) => event.type === 'effect.confirmed' && event.metadata.kind === 'delete-branch',
+      );
+      assert.equal(deleteEvent?.metadata.branch, 'factory/94-add-factory-pipeline-attempt-3');
+      assert.equal(deleteEvent?.metadata.effectBranch, 'factory/94-add-factory-pipeline-attempt-2');
       assert.deepEqual(
         projectFactoryRun(replayed.events!)
           .effects.filter((effect) => effect.kind === 'delete-branch')
           .map((effect) => [effect.runAttempt, effect.status]),
         [[2, 'confirmed']],
+      );
+    });
+
+    test('a refused delete posts one redacted notice, and a failed notice does not stop the run', async () => {
+      const calls: string[] = [];
+      const { dependencies, remote } = threeRounds(calls);
+      remote.cleaner.deleteBranch = async (branch) => {
+        calls.push(`delete:${branch}`);
+        throw new Error('fatal: unable to access https://bot:s3cret@github.com/jellydn/flowly/');
+      };
+      const notices: string[] = [];
+      dependencies.progress = {
+        async publish(_task, body) {
+          if (!body.startsWith('Factory kept')) return;
+          notices.push(body);
+          throw new Error('GitHub comment API unavailable.');
+        },
+      };
+
+      // The first delivery dies after cleanup, so the next one replays it at pr-created.
+      const orchestrator = dependencies.orchestrator;
+      const complete = orchestrator.complete.bind(orchestrator);
+      let failComplete = true;
+      orchestrator.complete = async (id) => {
+        if (failComplete) {
+          failComplete = false;
+          throw new Error('Worker lost.');
+        }
+        return complete(id);
+      };
+
+      await assert.rejects(() => runFactoryPipeline(task, dependencies), /Worker lost/);
+      // The replay finds the journaled intent, tries the delete again, and does not post again.
+      const result = await runFactoryPipeline(task, dependencies);
+
+      assert.equal(result.state, 'completed');
+      assert.equal(calls.filter((call) => call.startsWith('delete:')).length, 2);
+      assert.deepEqual(notices, [
+        'Factory kept the earlier branch `factory/94-add-factory-pipeline-attempt-2`: ' +
+          'fatal: unable to access https://***@github.com/jellydn/flowly/',
+      ]);
+      assert.equal(
+        result.effects?.find((effect) => effect.kind === 'delete-branch')?.status,
+        'uncertain',
       );
     });
 

@@ -18,6 +18,7 @@ import type {
   FactoryRepairRequest,
   FactoryRun,
 } from './types.ts';
+import { sameFactoryEffect } from './types.ts';
 
 /** Enough check output to locate a failure without flooding the run record. */
 const MAX_CHECK_OUTPUT = 2_000;
@@ -136,14 +137,22 @@ export async function deleteEarlierBranches(
   // Deleting a branch is a git mutation: it needs the implementer's `factory/*` capability.
   const manifest = stageCapabilitiesFromAudit(run.capabilities, 'implementer');
   // A skipped branch is told on the issue, so a lasting failure (such as a token
-  // that cannot delete) is visible, not only in the job log.
-  const skipped = async (branch: string, error: unknown) => {
-    const reason = error instanceof Error ? error.message : String(error);
+  // that cannot delete) is visible, not only in the job log. A replay whose
+  // intent is already journaled was told before, so it only logs. The notice
+  // is best-effort: it must not keep the run from its checks.
+  const skipped = async (branch: string, error: unknown, notify: boolean) => {
+    const reason = redactUrlCredentials(error instanceof Error ? error.message : String(error));
     console.error(`[flowly-factory] earlier branch ${branch} not deleted: ${reason}`);
-    await dependencies.progress?.publish(
-      run.task,
-      `Factory kept the earlier branch \`${branch}\`: ${reason}`,
-    );
+    if (!notify) return;
+    try {
+      await dependencies.progress?.publish(
+        run.task,
+        `Factory kept the earlier branch \`${branch}\`: ${reason}`,
+      );
+    } catch (publishError) {
+      const failure = publishError instanceof Error ? publishError.message : String(publishError);
+      console.error(`[flowly-factory] kept-branch notice not posted: ${failure}`);
+    }
   };
   // A remote refusal skips the branch; a run-store error still fails the
   // delivery, so the next delivery reconciles the journaled intent.
@@ -161,9 +170,12 @@ export async function deleteEarlierBranches(
       // Checked before the intent, so a denied branch leaves no journal entry (ADR 0016).
       assertGitMutation(manifest, branch);
     } catch (error) {
-      await skipped(branch, error);
+      await skipped(branch, error, true);
       continue;
     }
+    const journaled = (run.effects ?? []).some((effect) =>
+      sameFactoryEffect(effect, { kind: 'delete-branch', runAttempt }),
+    );
     try {
       await dependencies.orchestrator.runEffect(
         run.id,
@@ -185,9 +197,14 @@ export async function deleteEarlierBranches(
       );
     } catch (error) {
       if (!(error instanceof FactoryEffectConflictError) && !remoteErrors.has(error)) throw error;
-      await skipped(branch, error);
+      await skipped(branch, error, !journaled);
     }
   }
+}
+
+/** Hide the user and password of each URL, such as a remote URL in a Git error. */
+export function redactUrlCredentials(text: string): string {
+  return text.replaceAll(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1***@');
 }
 
 /** The first failed check, with the tail of its output, as repair evidence. */

@@ -40,8 +40,10 @@ them.
    a cost of 0 has no cost in its line, because the model can be outside
    Flue's catalog. A line that does not parse, a negative or non-finite cost,
    and a missing file also leave the cost unknown. With `maxSpendUsd` set, the
-   run then stops as before. The limit compares the spend so far, not a
-   forecast: the run stops at the first round that ends at or above the limit.
+   run then stops as before. The limit is checked only when a failed check or
+   review would start another repair round, and it compares the spend so far,
+   not a forecast. It prevents that next round; a round that passes still
+   publishes, even when its cost reaches or passes the limit.
 3. **A published run deletes the branches of its earlier attempts.** When the
    run is at `pr-created`, before it waits for GitHub checks, it deletes the
    branch of each earlier attempt that:
@@ -60,9 +62,15 @@ them.
    more, so it stays.
 5. **Cleanup does not fail a published run.** A remote error, a moved branch,
    or a denied capability keeps the branch: the run logs it, comments on the
-   issue with the branch and the reason, and goes on to its checks. A
-   run-store failure still fails the delivery, so the next delivery reconciles
-   the intent. The `runs explain` projection shows each `delete-branch` entry.
+   issue with the branch and the reason, and goes on to its checks. The
+   comment hides the user and password of any URL in the reason. It is
+   best-effort: a failed comment is logged and does not stop the run. A replay
+   whose intent is already journaled was told before, so it only logs; a crash
+   between the intent and the comment therefore drops that comment, which the
+   job log still has. A run-store failure still fails the delivery, so the next
+   delivery reconciles the intent. The `runs explain` projection shows each
+   `delete-branch` entry, and its events keep the run's own branch in `branch`
+   and the deleted branch in `effectBranch`.
 
 This changes two consequences of earlier records: the implementer cost is
 reported where Flue knows it (ADR 0024, ADR 0026), and the branches of earlier
@@ -86,9 +94,15 @@ rounds and retries no longer stay after publication (ADR 0021, ADR 0024).
   `reported`.
 - A free model reports 0 with tokens, so its cost is unknown and a
   `maxSpendUsd` limit stops it. Use `maxRounds` alone with a free model.
-- A run that completes while an earlier branch is still refused keeps that
-  branch, and its journal entry stays `uncertain`; the issue comment is the
-  signal to delete it by hand.
+- A run that completes while the remote still refuses an earlier branch keeps
+  that branch, and its journal entry stays `uncertain`; the issue comment is
+  the signal to delete it by hand. A branch that the capability denies gets no
+  journal entry at all, because the check runs before the intent, and its
+  comment repeats on each delivery that reaches cleanup.
 - The smolvm executor does not push, so it has no branches to delete.
 - Snapshots with a `delete-branch` effect do not parse in older Flowly
-  versions.
+  versions. An older worker on the GitHub comment store skips an unreadable
+  snapshot and would start a second run for the issue, and older file and
+  SQLite readers fail on it. Update the worker and the `factory` CLI together
+  and do not run an older worker against the same store afterwards, as with the
+  schema additions of ADR 0016 and ADR 0021.

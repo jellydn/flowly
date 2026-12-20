@@ -586,7 +586,8 @@ export function eventsForRunTransition(
         effect.status === 'confirmed'
           ? `Confirmed ${effect.kind} to ${target}${effect.prNumber ? ` as PR #${effect.prNumber}` : ''}.`
           : `Journaled ${effect.kind} to ${target} before the remote call.`,
-      metadata: { ...base.metadata, ...effect },
+      // The run's identifiers win: a `delete-branch` targets an earlier attempt's branch.
+      metadata: { ...effect, ...base.metadata, effectBranch: effect.branch },
     });
   }
   const previousGates = previous?.autonomy?.gateDecisions ?? [];
