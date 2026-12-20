@@ -20,7 +20,7 @@ own workflow or machine.
 | 2   | Ask Flowly about the repository                             | The read-only assistant reads the checkout and answers with file citations.    | Yes, locally (see below)                          |
 | 3   | Add guidance files                                          | The planner can read them with its tools; the PR reviewer always reads them.   | Yes                                               |
 | 4   | Make checks run offline on a fresh copy                     | Runs the plan's check commands with no network and no installed dependencies.  | **Only for checks that need no install step**     |
-| 5   | Add a factory workflow to the repository                    | Routes `issues.labeled.factory` to a `factory` job.                            | **Gap for other repositories: no ready workflow** |
+| 5   | Add the factory caller workflow to the repository           | Runs Flowly's reusable workflow on each `factory` label.                       | Yes; no live end-to-end run yet                   |
 | 6   | Add the secret, model variable, `factory` label, and policy | Uses them on each run.                                                         | Yes                                               |
 | 7   | Write a first small issue and label it                      | Runs the [GitHub issues flow](./github-issues.md).                             | Yes, after steps 4 to 6                           |
 
@@ -66,31 +66,57 @@ standard library), or tools that the runner image already has on `PATH`.
 Checks that fail: `npm test` that needs `npm ci`, `pip install -r ...`, `cargo
 test` that fetches crates, Docker pulls.
 
-This is the biggest limit for real projects. Research proposes a separate,
-restricted dependency step ([target and MVP](../research/software-factories/target-and-mvp.md));
-it is not built. Also, an issue that adds a new dependency cannot pass checks.
+This is the biggest limit for real projects. For npm projects, the reusable
+workflow's `verifier-prepare: npm-ci` runs `npm ci` from the lockfile first;
+only that step has the network ([ADR 0027](../adr/0027-flowly-owner-checks-in-sandbox.md)).
+Other package managers have no preparation step. Also, an issue that adds a new
+dependency cannot pass checks.
 
-### Step 5: add a factory workflow (gap for other repositories)
+### Step 5: add the factory caller workflow
 
-The checked-in [`event-router.yml`](../../.github/workflows/event-router.yml)
-works only for jellydn/flowly, because it runs Flowly's npm scripts from the
-checkout of the repository that received the event. There is no ready workflow
-for another repository. You must write one that:
+Copy [`factory-caller.example`](../../.github/workflows/factory-caller.example)
+into the target repository as `.github/workflows/flowly-factory.yml`. It calls
+Flowly's reusable workflow [`factory.yml`](../../.github/workflows/factory.yml)
+([ADR 0036](../adr/0036-reusable-factory-workflow.md)), which:
 
-1. triggers on `issues: [labeled]` in the target repository;
-2. checks out the target repository with full history (`fetch-depth: 0`) and
-   keeps Git credentials so Flowly can push `factory/*` branches;
-3. checks out Flowly into a separate directory and runs `npm ci` there;
-4. runs `npm run run-factory` from the Flowly directory with
-   `REPOSITORY_PATH` set to the target checkout and `GITHUB_REPOSITORY` set to the target;
-5. grants `contents: write`, `pull-requests: write`, and `issues: write`;
-6. uses one concurrency group per issue with `cancel-in-progress: false`
-   (the GitHub run store needs one writer per issue, see [ADR 0013](../adr/0013-shared-state-store-concurrency.md)); and
-7. installs the target's language tools on the runner so offline checks can run.
+1. runs on `issues: [labeled]` in the target, only for the `factory` label;
+2. checks out the target into `target/` with full history, and Flowly into
+   `flowly/` at `flowly-ref`;
+3. runs `npm ci` and `npm run run-factory` in `flowly/` with `REPOSITORY_PATH`
+   set to `target/` and `GITHUB_REPOSITORY` set to the target;
+4. passes the autonomy policy file that `autonomy-policy` names in the target
+   (default `.flowly/factory-autonomy.json`) as `FACTORY_AUTONOMY_POLICY`; and
+5. uses one concurrency group per issue with `cancel-in-progress: false`
+   ([ADR 0013](../adr/0013-shared-state-store-concurrency.md)). Do not add a
+   group to the caller job.
 
-Nobody has tested such a workflow yet. Proposed [ADR 0011](../adr/0011-projects-and-runners.md)
-and issue [#190](https://github.com/jellydn/flowly/issues/190) cover binding
-a registered project identity to intake and publication.
+Replace `main` in `uses:` and in `flowly-ref` with one Flowly commit SHA. The
+caller job must grant `contents: write`, `pull-requests: write`,
+`issues: write`, `checks: read`, and `statuses: read`; the example does.
+
+| Input              | Default                         | Use                                                                         |
+| ------------------ | ------------------------------- | --------------------------------------------------------------------------- |
+| `flowly-ref`       | (required)                      | Flowly commit to run; the same SHA as the `uses:` line                      |
+| `autonomy-policy`  | `.flowly/factory-autonomy.json` | Policy file in the target; `''` means `plan-only`; a missing file fails     |
+| `base-branch`      | default branch                  | Branch to check out and target (`FACTORY_BASE_BRANCH`)                      |
+| `model`            | free OpenRouter model           | `FACTORY_MODEL`; change it for private code                                 |
+| `verifier-prepare` | `''`                            | `npm-ci` installs the target's lockfile before its checks                   |
+| `app-client-id`    | `''`                            | GitHub App client ID; with the `FLOWLY_APP_PRIVATE_KEY` secret, see below   |
+
+**Token.** By default the job uses the target's `GITHUB_TOKEN`. It can open the
+draft PR only when the target allows it: Settings > Actions > General > "Allow
+GitHub Actions to create and approve pull requests". GitHub starts no
+workflow for a draft PR that this token opens, so a `github.checks` block in
+`.flowly/checks.json` always ends as `missing` ([ADR 0029](../adr/0029-github-checks-on-draft-pr-head.md)).
+To run CI on the draft PR, install a GitHub App on the target with the same five
+permissions, set `app-client-id`, and pass its private key as the
+`FLOWLY_APP_PRIVATE_KEY` secret. Do not use a personal access token.
+
+**Tools.** Checks run on `ubuntu-latest` with what it has installed. A target
+that needs other tools must copy the job and add a setup step.
+
+No end-to-end run on a disposable repository has reached a draft PR yet
+([#227](https://github.com/jellydn/flowly/issues/227)).
 
 ### Step 6: configuration
 
@@ -119,7 +145,7 @@ dependency until dependency preparation exists ([#177](https://github.com/jellyd
 
 ## Gaps in this flow
 
-- No ready workflow for repositories other than jellydn/flowly ([#227](https://github.com/jellydn/flowly/issues/227)).
+- The reusable workflow has not reached a draft PR in a live run yet ([#227](https://github.com/jellydn/flowly/issues/227)).
 - No dependency installation before checks ([#177](https://github.com/jellydn/flowly/issues/177)).
 - No scaffolding from an empty repository.
 - No project registry: identity comes from `GITHUB_REPOSITORY` and the checkout

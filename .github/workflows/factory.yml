@@ -1,0 +1,120 @@
+name: Flowly factory
+
+# Reusable workflow that runs the Flowly factory for a repository other than
+# Flowly (ADR 0036). The calling workflow lives in the target repository and
+# triggers on `issues: [labeled]`; copy `factory-caller.example`. A called
+# workflow sees the caller's `github` context, so `github.repository` and
+# `github.event` are the target's.
+
+on:
+  workflow_call:
+    inputs:
+      flowly-ref:
+        description: Flowly ref to run. Use the same commit SHA as the `uses:` line.
+        type: string
+        required: true
+      autonomy-policy:
+        description: Autonomy policy JSON, relative to the target root. Empty means plan only.
+        type: string
+        default: .flowly/factory-autonomy.json
+      base-branch:
+        description: Base branch to check out and target (FACTORY_BASE_BRANCH). Empty uses the default branch.
+        type: string
+        default: ''
+      model:
+        description: Model for every factory stage (FACTORY_MODEL).
+        type: string
+        default: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+      verifier-prepare:
+        description: npm-ci installs the target lockfile before sandbox checks; empty installs nothing.
+        type: string
+        default: ''
+      app-client-id:
+        description: GitHub App client ID. When set, the factory uses an App token, so CI runs on the draft PR (ADR 0029).
+        type: string
+        default: ''
+    secrets:
+      OPENROUTER_API_KEY:
+        required: false
+      FLOWLY_APP_PRIVATE_KEY:
+        required: false
+
+jobs:
+  factory:
+    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'factory'
+    runs-on: ubuntu-latest
+    # The GitHub run store is safe with one writer per issue (ADR 0013). The
+    # caller must not use the same group, or GitHub reports a deadlock.
+    concurrency:
+      group: factory-${{ github.repository }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    timeout-minutes: 30
+    # The least the factory needs: push factory/* branches, open one draft PR,
+    # write run and progress comments, and read checks and statuses (ADR 0029).
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+      statuses: read
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        if: inputs.app-client-id != ''
+        # Pinned: this step holds the App private key.
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.FLOWLY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+          permission-checks: read
+          permission-statuses: read
+
+      # Full history, because the factory clones this checkout. No stored
+      # credentials: only the factory's push gets the token (ADR 0017).
+      - uses: actions/checkout@v7
+        with:
+          path: target
+          ref: ${{ inputs.base-branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A separate directory, so the planner never reads Flowly as target files.
+      - uses: actions/checkout@v7
+        with:
+          repository: jellydn/flowly
+          ref: ${{ inputs.flowly-ref }}
+          path: flowly
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: flowly/package-lock.json
+
+      - run: npm ci
+        working-directory: flowly
+
+      # Owner checks in the target's .flowly/checks.json run in bubblewrap (ADR 0015, 0027).
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+
+      - name: Run factory pipeline
+        working-directory: flowly
+        env:
+          FLOWLY_VERIFIER: sandbox
+          FLOWLY_VERIFIER_PREPARE: ${{ inputs.verifier-prepare }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          # The run store trusts only comments from the account that writes them.
+          REVIEW_BOT_LOGIN: ${{ steps.app-token.outputs.app-slug && format('{0}[bot]', steps.app-token.outputs.app-slug) || 'github-actions[bot]' }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          REPOSITORY_PATH: ${{ github.workspace }}/target
+          FACTORY_BASE_BRANCH: ${{ inputs.base-branch }}
+          FACTORY_AUTONOMY_POLICY: ${{ inputs.autonomy-policy && format('{0}/target/{1}', github.workspace, inputs.autonomy-policy) || '' }}
+          FACTORY_MODEL: ${{ inputs.model }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: npm run run-factory

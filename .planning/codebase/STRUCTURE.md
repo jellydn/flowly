@@ -237,7 +237,7 @@ flowly/
 
 **`.github/workflows/`:**
 
-- Purpose: `ci.yml` runs the complete check; `event-router.yml` routes events and runs review/factory jobs. `event-router.example` and `eval.example` are inactive examples.
+- Purpose: `ci.yml` runs the complete check; `event-router.yml` routes events and runs review/factory jobs. `factory.yml` is the reusable factory workflow for other repositories (`workflow_call` only, ADR 0036), and `factory-caller.example` is the caller they copy. `event-router.example` and `eval.example` are inactive examples.
 - Generated: No
 - Committed: Yes
 

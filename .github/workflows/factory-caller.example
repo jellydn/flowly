@@ -1,0 +1,40 @@
+name: Flowly factory
+
+# Copy this file into the TARGET repository as
+# .github/workflows/flowly-factory.yml. It runs the Flowly factory when someone
+# adds the `factory` label to an issue (ADR 0036, docs/flows/new-project.md).
+#
+# Before you use it:
+# - Replace `main` in `uses:` and `flowly-ref` with one Flowly commit SHA.
+# - Commit the autonomy policy that `autonomy-policy` names, or set it to ''.
+# - Add the OPENROUTER_API_KEY secret and a label named `factory`.
+# - Without an App: Settings > Actions > General > "Allow GitHub Actions to
+#   create and approve pull requests", so GITHUB_TOKEN can open the draft PR.
+# - For CI on the draft PR (ADR 0029), install a GitHub App on this repository,
+#   set `app-client-id`, and pass its key as FLOWLY_APP_PRIVATE_KEY.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  factory:
+    # No concurrency group here: the called workflow has one per issue.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+      statuses: read
+    uses: jellydn/flowly/.github/workflows/factory.yml@main
+    with:
+      flowly-ref: main
+      autonomy-policy: .flowly/factory-autonomy.json
+      # base-branch: release
+      # verifier-prepare: npm-ci
+      # app-client-id: Iv23liExample
+    secrets:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # FLOWLY_APP_PRIVATE_KEY: ${{ secrets.FLOWLY_APP_PRIVATE_KEY }}
