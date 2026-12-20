@@ -12,7 +12,8 @@
  *   GITHUB_EVENT_NAME  – must be "issues"
  *   GITHUB_EVENT_PATH  – path to the event payload JSON
  * Optional:
- *   REPOSITORY_PATH    – checkout root (defaults to cwd)
+ *   REPOSITORY_PATH    – checkout root (defaults to cwd); every origin fetch and push URL must
+ *                        name GITHUB_REPOSITORY on GITHUB_SERVER_URL's host, or the run stops
  *   FACTORY_BASE_BRANCH – base branch for clone, diff, and draft PR (defaults to the payload's
  *                        repository.default_branch, else main; ADR 0031). REPOSITORY_PATH
  *                        must have it as a local branch, because the clone copies local branches.
@@ -59,6 +60,7 @@ import { FileFactoryRunStore, type FactoryRunStore } from '../factory/store.ts';
 import { parseFactoryVerifier } from '../factory/sandbox-verifier.ts';
 import { GitHubClient } from '../github/client.ts';
 import { parseFactoryExecutor } from '../factory/execution.ts';
+import { assertCheckoutOfRepository } from '../factory/git.ts';
 import { parseSmolvmConfig } from '../factory/smolvm.ts';
 import {
   createSmolvmFactoryDependencies,
@@ -110,6 +112,11 @@ async function main(): Promise<void> {
     );
   }
 
+  // Before any run store, model, Git, or GitHub effect (#263).
+  await assertCheckoutOfRepository(
+    process.env.REPOSITORY_PATH ?? process.cwd(),
+    process.env.GITHUB_REPOSITORY!,
+  );
   const client = GitHubClient.fromEnv(process.env);
   const task = factoryTaskFromIssuesEvent(eventName, payload);
   const baseBranch = resolveFactoryBaseBranch(process.env, payload);

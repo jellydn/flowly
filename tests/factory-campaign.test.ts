@@ -351,7 +351,7 @@ describe('migration campaign approval and execution', () => {
 
 describe('migration campaign command', () => {
   test('creates, approves, runs, and inspects a campaign inside its approval and batch bounds', async () => {
-    const root = await createSampleRepo();
+    const root = await createSampleCheckout();
     const directory = await mkdtemp(path.join(tmpdir(), 'flowly-campaign-command-'));
     try {
       const manifestPath = await writeManifest(directory);
@@ -422,8 +422,46 @@ describe('migration campaign command', () => {
     }
   });
 
+  test('create and run refuse a checkout of another repository before they plan or run', async () => {
+    const target = await createSampleCheckout();
+    const other = await createSampleCheckout('git@github.com:someone/other.git');
+    const directory = await mkdtemp(path.join(tmpdir(), 'flowly-campaign-checkout-'));
+    try {
+      const store = new FileMigrationCampaignStore(path.join(directory, 'campaigns'));
+      const manifestPath = await writeManifest(directory);
+      const command = (repositoryPath: string, ...args: string[]) =>
+        runCampaignCommand(args, {
+          store,
+          repositoryPath,
+          createBatchExecutor: () => assert.fail('a wrong checkout builds no executor'),
+        });
+      const wrongCheckout =
+        /not a checkout of jellydn\/flowly: .* points to github\.com\/someone\/other/;
+
+      await assert.rejects(() => command(other, 'create', manifestPath), wrongCheckout);
+      assert.equal(await store.load(manifest.id), null);
+
+      const plan = JSON.parse((await command(target, 'create', manifestPath)).output);
+      await command(
+        target,
+        'approve',
+        manifest.id,
+        '--digest',
+        plan.planDigest,
+        '--by',
+        'operator',
+      );
+      await assert.rejects(() => command(other, 'run', manifest.id), wrongCheckout);
+      assert.equal((await store.load(manifest.id))?.state, 'approved');
+    } finally {
+      await removeRepo(target);
+      await removeRepo(other);
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
   test('npm run campaign stores the plan and refuses to run it before approval', async () => {
-    const root = await createSampleRepo();
+    const root = await createSampleCheckout();
     const directory = await mkdtemp(path.join(tmpdir(), 'flowly-campaign-cli-'));
     try {
       const manifestPath = await writeManifest(directory);
@@ -449,6 +487,14 @@ describe('migration campaign command', () => {
     }
   });
 });
+
+/** The sample repository as a Git checkout whose origin is the manifest's repository. */
+async function createSampleCheckout(origin = 'https://github.com/jellydn/flowly.git') {
+  const root = await createSampleRepo();
+  await promisify(execFile)('git', ['init', '--quiet'], { cwd: root });
+  await promisify(execFile)('git', ['remote', 'add', 'origin', origin], { cwd: root });
+  return root;
+}
 
 async function writeManifest(directory: string): Promise<string> {
   const manifestPath = path.join(directory, 'manifest.json');

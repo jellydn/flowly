@@ -55,15 +55,15 @@ that stopped continues from its stored run.
 
 ## Configuration
 
-| Variable                  | Used by         | Value                                                                                           |
-| ------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
-| `FACTORY_CAMPAIGN_STORE`  | all             | Campaign JSON directory. Default `./.flowly-campaigns` (ignored by Git).                        |
-| `REPOSITORY_PATH`         | `create`, `run` | Checkout of the target repository at the base branch. Default: the current directory.           |
-| `GITHUB_TOKEN`            | `run`           | Token that can push `factory/*` branches and open PRs in the target repository.                 |
-| `GITHUB_REPOSITORY`       | `run`           | Must equal the manifest's `repository`, or `run` stops.                                         |
-| `FACTORY_BASE_BRANCH`     | `run`           | Base branch to clone and target with draft PRs (ADR 0031). Default `main`.                      |
-| `FACTORY_AUTONOMY_POLICY` | `run`           | Policy that allows `publish-draft-pr`. Without it every batch stops after its plan (see below). |
-| Model variables           | `run`           | `FACTORY_MODEL` and its provider key, as for `npm run run-factory`.                             |
+| Variable                  | Used by         | Value                                                                                                       |
+| ------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
+| `FACTORY_CAMPAIGN_STORE`  | all             | Campaign JSON directory. Default `./.flowly-campaigns` (ignored by Git).                                    |
+| `REPOSITORY_PATH`         | `create`, `run` | Checkout of the manifest's `repository` at the base branch; `origin` must name it (ADR 0039). Default: cwd. |
+| `GITHUB_TOKEN`            | `run`           | Token that can push `factory/*` branches and open PRs in the target repository.                             |
+| `GITHUB_REPOSITORY`       | `run`           | Must equal the manifest's `repository`, or `run` stops.                                                     |
+| `FACTORY_BASE_BRANCH`     | `run`           | Base branch to clone and target with draft PRs (ADR 0031). Default `main`.                                  |
+| `FACTORY_AUTONOMY_POLICY` | `run`           | Policy that allows `publish-draft-pr`. Without it every batch stops after its plan (see below).             |
+| Model variables           | `run`           | `FACTORY_MODEL` and its provider key, as for `npm run run-factory`.                                         |
 
 `run` also reads the other `run-factory` variables, such as
 `FACTORY_CAPABILITY_POLICY`, `FACTORY_CONFIRM_BOUNDARY`, `FLOWLY_VERIFIER`, and

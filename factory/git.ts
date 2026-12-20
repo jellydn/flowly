@@ -74,6 +74,85 @@ export function runTrustedGit(
   });
 }
 
+/**
+ * The host and `owner/repo` of a GitHub remote URL in HTTPS, SSH, scp-like
+ * (`git@host:owner/repo`), or `git://` form, with or without `.git`.
+ * Undefined for any other URL, such as a local path.
+ */
+export function parseGitHubRemote(
+  remoteUrl: string,
+): { host: string; repository: string } | undefined {
+  const scpLike = /^(?:[^@/:]+@)?([^/:]+):(?!\/\/)(.+)$/.exec(remoteUrl);
+  let host: string;
+  let repositoryPath: string;
+  if (scpLike) {
+    host = scpLike[1]!;
+    repositoryPath = scpLike[2]!;
+  } else if (URL.canParse(remoteUrl)) {
+    const url = new URL(remoteUrl);
+    if (!['https:', 'http:', 'ssh:', 'git:'].includes(url.protocol)) return undefined;
+    host = url.hostname;
+    repositoryPath = url.pathname;
+  } else {
+    return undefined;
+  }
+  const repository = /^\/?([A-Za-z0-9-]+\/[A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(
+    repositoryPath,
+  )?.[1];
+  return repository ? { host: host.toLowerCase(), repository } : undefined;
+}
+
+/**
+ * Fails closed unless every fetch and push URL of the `origin` remote of
+ * `repositoryPath` names `repository` on the GitHub host (`GITHUB_SERVER_URL`,
+ * default github.com). Entrypoints call it before any other effect, because
+ * the factory reads files from this checkout, clones it, and pushes to its
+ * origin with the target's token. It reads only local Git config.
+ */
+export async function assertCheckoutOfRepository(
+  repositoryPath: string,
+  repository: string,
+  hostEnv: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const host = new URL(hostEnv.GITHUB_SERVER_URL || 'https://github.com').hostname;
+  const expected = `${host}/${repository}`.toLowerCase();
+  const problem = (detail: string) =>
+    new Error(`REPOSITORY_PATH ${repositoryPath} is not a checkout of ${repository}: ${detail}`);
+  const root = await realpath(repositoryPath);
+  for (const kind of ['fetch', 'push'] as const) {
+    let urls: string[];
+    try {
+      const { stdout } = await runTrustedGit(
+        ['remote', 'get-url', ...(kind === 'push' ? ['--push'] : []), '--all', 'origin'],
+        root,
+        // Read only this directory's repository, never one in a parent folder.
+        { GIT_CEILING_DIRECTORIES: path.dirname(root) },
+      );
+      urls = stdout.split('\n').filter((url) => url.trim() !== '');
+    } catch (error) {
+      const stderr = (error as { stderr?: string }).stderr?.trim();
+      throw problem(`it has no readable origin remote (${stderr || String(error)}).`);
+    }
+    if (urls.length === 0) throw problem(`its origin remote has no ${kind} URL.`);
+    for (const url of urls) {
+      const remote = parseGitHubRemote(url);
+      if (!remote || `${remote.host}/${remote.repository}`.toLowerCase() !== expected) {
+        throw problem(
+          `its origin ${kind} URL ${withoutCredentials(url)} points to ${remote ? `${remote.host}/${remote.repository}` : 'no GitHub repository'}, not ${expected}.`,
+        );
+      }
+    }
+  }
+}
+
+function withoutCredentials(remoteUrl: string): string {
+  if (!URL.canParse(remoteUrl)) return remoteUrl;
+  const url = new URL(remoteUrl);
+  url.username = '';
+  url.password = '';
+  return url.toString();
+}
+
 function execGitProcess(
   gitBin: string,
   args: string[],
