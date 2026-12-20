@@ -169,9 +169,9 @@ See [`docs/adr/README.md`](../../docs/adr/README.md) for conventions and how to 
 
 **Migration campaign:**
 
-1. A validated manifest selects repository paths and ordering constraints
+1. `npm run campaign -- create` reads a validated manifest that selects repository paths and ordering constraints
 2. The campaign planner creates stable, dependency-ordered batches and a plan digest
-3. A human explicitly approves that exact digest
+3. A human explicitly approves that exact digest with `campaign approve`; `campaign run` refuses anything else
 4. Each ready batch runs through the normal factory pipeline; failed dependencies block downstream batches
 5. Optimistic version checks and the campaign store make execution resumable
 
