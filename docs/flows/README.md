@@ -105,7 +105,8 @@ lists the factories we compared. Three patterns shaped these flows:
   keeps one intake (the labeled issue) and adds sources in front of it.
 - **Alerts become tasks before code changes.** OpenAI's Performance Factory goes
   from an alert to a diagnosis and a proposed fix, with human approval before
-  deploy and a check that the problem stopped after deploy. The Sentry flow uses
-  the first half. The "check after deploy" half is a gap ([#232](https://github.com/jellydn/flowly/issues/232)).
+  deploy and a check that the problem stopped after deploy. The Sentry flow does
+  both: after the fix merges, a read-only check posts whether the error stopped
+  ([ADR 0035](../adr/0035-post-deploy-error-check.md)).
 - **A human approves the plan before work.** Factory's Missions ask a human to
   approve the plan. Flowly's default plan-only gate does the same.
