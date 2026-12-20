@@ -376,6 +376,10 @@ The default configuration routes:
 - pull request open/reopen/sync/ready-for-review events to `review` (the workflow review job additionally skips drafts, so drafts never trigger review); and
 - `issues.labeled.factory` to `factory`.
 
+## Sentry intake
+
+`POST /webhooks/sentry` on the Flowly node server (`npm run build`, then `node dist/server.mjs`) turns a signed Sentry webhook into one GitHub issue per Sentry issue. It accepts the `issue` webhook (new and regressed) and the `event_alert` webhook (exception, frames, and release), copies only allow-listed fields, adds the `sentry` label, and never adds `factory` or starts a run. A person adds expected behavior and the `factory` label. Set `SENTRY_CLIENT_SECRET`, `GITHUB_TOKEN` (push access, so the label sticks), and `GITHUB_REPOSITORY`. Where to host the receiver is not decided; see [ADR 0033](./docs/adr/0033-sentry-issue-intake.md) and the [Sentry flow](./docs/flows/sentry-errors.md).
+
 ## Configuration
 
 The most common settings are:
@@ -391,6 +395,7 @@ The most common settings are:
 | `REPO_ASSISTANT_SEARCH_FALLBACK` | `false`                       | Fall back from search to a known-path read     |
 | `GITHUB_TOKEN`                   | unset                         | GitHub access for review and factory workflows |
 | `GITHUB_REPOSITORY`              | unset                         | Target repository in `owner/repo` form         |
+| `SENTRY_CLIENT_SECRET`           | unset                         | Verifies Sentry webhooks for the Sentry intake |
 | `PR_NUMBER`                      | unset                         | Pull request to review                         |
 | `BASE_SHA` / `HEAD_SHA`          | unset                         | Commits that define the PR diff                |
 
@@ -451,6 +456,7 @@ See [eval/README.md](./eval/README.md) for the `FACTORY-001` through `FACTORY-00
 agents/       Repository assistant, PR reviewer, and factory implementer
 factory/      Issue pipeline, capability guards, workspaces, and publisher
 github/       GitHub client, review adapter, and event router
+sentry/       Sentry webhook intake that writes GitHub issues
 review/       Diff parsing, review limits, state, and specialist pipeline
 memory/       Opt-in repository instincts from structured outcomes
 planner/      Plan, execute, replan, and reflect helpers

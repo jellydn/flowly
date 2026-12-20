@@ -14,6 +14,7 @@ flowly/
 ├── review/            # PR review tools, schema, filters, limits, state
 ├── factory/           # Gated runs, capabilities, workspaces, events, and campaigns
 ├── github/            # Trusted GitHub client/adapter + event router
+├── sentry/            # Sentry webhook intake that writes GitHub issues (ADR 0033)
 ├── index/             # TF-IDF and relationship repository indexes
 ├── memory/            # Repository-instinct schema, evidence engine, stores, and stage context
 ├── projects/          # Operator-owned local project registry and project-scoped state paths
@@ -82,6 +83,12 @@ flowly/
 - Contains: `client.ts`, `adapter.ts`, `events/` (types, config, payloads, router, dedupe, logger, index)
 - Key files: `adapter.ts` (trusted publisher), `events/config.ts`, `events/router.ts`
 
+**`sentry/`:**
+
+- Purpose: Sentry intake — verified webhook to one GitHub issue per Sentry issue, never a factory run
+- Contains: `intake.ts`, `report.ts`
+- Key files: `intake.ts` (signature check, create/update/reopen through a narrow GitHub port), `report.ts` (allow-listed fields, scrub, template)
+
 **`index/`:**
 
 - Purpose: Repository-local indexes for semantic retrieval and explicit relationships
@@ -144,7 +151,7 @@ flowly/
 - `scripts/project.ts`: operator CLI to register, list, show and adopt legacy state for local projects
 - `projects/registry.ts`: `FLOWLY_PROJECT` resolution, root/cwd validation and project-scoped state paths
 - `eval/repository/scenarios.ts`: deterministic repository-evaluation entrypoint
-- `app.ts`: Flue route map
+- `app.ts`: Flue route map and `POST /webhooks/sentry`
 
 **Configuration:**
 

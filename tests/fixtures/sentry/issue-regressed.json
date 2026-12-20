@@ -1,0 +1,41 @@
+{
+  "action": "unresolved",
+  "installation": { "uuid": "7a3c1f2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b" },
+  "data": {
+    "issue": {
+      "url": "https://sentry.io/api/0/organizations/acme/issues/4517823901/",
+      "web_url": "https://acme.sentry.io/issues/4517823901/",
+      "project_url": "https://acme.sentry.io/issues/?project=4509877862268928",
+      "id": "4517823901",
+      "shortId": "SHOP-API-3F",
+      "title": "TypeError: Cannot read properties of undefined (reading 'total')",
+      "culprit": "computeInvoice(src/billing/invoice.ts)",
+      "permalink": "https://acme.sentry.io/issues/4517823901/",
+      "level": "error",
+      "status": "unresolved",
+      "statusDetails": {},
+      "substatus": "regressed",
+      "platform": "node",
+      "project": {
+        "id": "4509877862268928",
+        "name": "shop-api",
+        "slug": "shop-api",
+        "platform": "node"
+      },
+      "type": "error",
+      "metadata": {
+        "type": "TypeError",
+        "value": "Cannot read properties of undefined (reading 'total')",
+        "filename": "src/billing/invoice.ts",
+        "function": "computeInvoice"
+      },
+      "issueType": "error",
+      "issueCategory": "error",
+      "count": "57",
+      "userCount": 19,
+      "firstSeen": "2026-12-18T09:12:44.120000+00:00",
+      "lastSeen": "2026-12-19T02:40:11.003000+00:00"
+    }
+  },
+  "actor": { "type": "application", "id": "sentry", "name": "Sentry" }
+}
