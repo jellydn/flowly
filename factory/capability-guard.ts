@@ -218,6 +218,18 @@ export function bindGitMutator(
     },
     complete: git.complete ? (id, fence) => git.complete!(id, fence) : undefined,
     fail: git.fail ? (id, fence) => git.fail!(id, fence) : undefined,
+    saveCandidate: git.saveCandidate
+      ? async (workspace, candidateSha, fence) => {
+          assertGitRead(manifest);
+          return git.saveCandidate!(workspace, candidateSha, fence);
+        }
+      : undefined,
+    restoreCandidate: git.restoreCandidate
+      ? async (workspace, artifact, fence) => {
+          assertGitMutation(manifest, workspace.branch);
+          return git.restoreCandidate!(workspace, artifact, fence);
+        }
+      : undefined,
   };
 }
 
