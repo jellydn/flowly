@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 import { intakeFactoryIssue } from '../factory/intake.ts';
 import { FactoryOrchestrator } from '../factory/orchestrator.ts';
-import { MemoryFactoryRunStore } from '../factory/store.ts';
+import { FileFactoryRunStore, MemoryFactoryRunStore } from '../factory/store.ts';
 
 const task = {
   issueNumber: 94,
@@ -99,5 +102,39 @@ describe('factory issue intake', () => {
     assert.equal(result.duplicate, true);
     assert.equal(result.run.state, 'classified');
     assert.equal(classifications, 1);
+  });
+
+  test('a redelivery reaches classification after the first classifier call failed (#275)', async () => {
+    // The file store round-trips the run through JSON, which drops undefined audit fields.
+    const directory = await mkdtemp(path.join(tmpdir(), 'flowly-intake-'));
+    try {
+      const orchestrator = new FactoryOrchestrator(new FileFactoryRunStore(directory));
+      let calls = 0;
+      const dependencies = {
+        orchestrator,
+        classifier: {
+          async classify() {
+            calls += 1;
+            if (calls === 1) throw new Error('Provider returned 404');
+            return {
+              actionable: true,
+              type: 'feature' as const,
+              priority: 'high' as const,
+              complexity: 'large' as const,
+              missingInformation: [],
+            };
+          },
+        },
+        progress: { async publish() {} },
+      };
+
+      await assert.rejects(intakeFactoryIssue(task, dependencies), /Provider returned 404/);
+      const result = await intakeFactoryIssue(task, dependencies);
+
+      assert.equal(result.run.state, 'classified');
+      assert.equal(calls, 2);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
