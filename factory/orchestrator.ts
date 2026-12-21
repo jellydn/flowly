@@ -251,11 +251,14 @@ export class FactoryOrchestrator {
 
   async recordCapabilityAudit(id: string, audit: FactoryCapabilityAudit): Promise<FactoryRun> {
     const run = await this.get(id);
+    // Persistent stores keep runs as JSON, which drops undefined fields. Record and compare
+    // that form, so a redelivery matches the audit an earlier delivery saved.
+    const recorded = JSON.parse(JSON.stringify(audit)) as FactoryCapabilityAudit;
     if (run.capabilities) {
-      if (isDeepStrictEqual(run.capabilities, audit)) return run;
+      if (isDeepStrictEqual(run.capabilities, recorded)) return run;
       throw new Error(`Factory run ${id} already has a capability audit.`);
     }
-    return this.save({ ...run, capabilities: audit });
+    return this.save({ ...run, capabilities: recorded });
   }
 
   async recordAutonomyGate(
